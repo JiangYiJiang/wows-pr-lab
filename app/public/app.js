@@ -26,45 +26,33 @@ const BANDS = [
 const bandOf = (t) => BANDS.find((b) => t >= b[0]);
 const fmt = (n, d = 0) => Number(n).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
 
-let DEFAULT_WEIGHTS = null;
 let CURRENT_Q = '';
-let APPLIED_WEIGHTS = null;
 let DIST = null;
 
 /* ---------- 启动 ---------- */
 (async function init() {
   try {
     const m = await (await fetch('/api/meta')).json();
-    DEFAULT_WEIGHTS = m.weights;
     DIST = m.dist || null;
-    $('#m-sample').textContent = `参数化校准 · 基准 wowsdb`;
     $('#m-time').textContent = `v${m.calibration.version} · ${new Date(m.calibration.generatedAt).toLocaleDateString('zh-CN')}`;
-  } catch (e) {
-    $('#m-sample').textContent = '服务未就绪';
-  }
+  } catch (e) { /* 校准信息不可用时忽略 */ }
   const q = new URLSearchParams(location.search).get('q');
   if (q) { input.value = q; search(q); }
 })();
 
 btn.addEventListener('click', () => search(input.value));
 input.addEventListener('keydown', (e) => { if (e.key === 'Enter') search(input.value); });
-document.querySelectorAll('.examples button').forEach((b) => {
-  b.addEventListener('click', () => { input.value = b.dataset.q; search(b.dataset.q); });
-});
 
 let BUSY = false;
 
-function search(q, weights) {
+function search(q) {
   q = (q || '').trim();
   if (!q || BUSY) return;
   BUSY = true;
   CURRENT_Q = q;
-  APPLIED_WEIGHTS = weights || null;
   btn.disabled = true;
   out.innerHTML = `<div class="card"><div class="loading"><span class="spinner"></span>正在查询 ${escapeHtml(q)}…</div></div>`;
-  let url = `/api/player?q=${encodeURIComponent(q)}`;
-  if (weights) url += `&w=${encodeURIComponent(JSON.stringify(weights))}`;
-  fetch(url)
+  fetch(`/api/player?q=${encodeURIComponent(q)}`)
     .then((r) => r.json())
     .then((data) => {
       if (!data.ok) throw new Error(data.error || '查询失败');
@@ -80,28 +68,10 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-/* ---------- 权重工具 ---------- */
-function normalizeWeights(src) {
-  const res = {};
-  for (const [c] of CLASSES) {
-    const row = (src && src[c]) || {};
-    const r = {};
-    let sum = 0;
-    for (const [d] of DIMS) { r[d] = Number(row[d]) || 0; sum += r[d]; }
-    if (Math.abs(sum - 100) > 0.51) {
-      const def = (DEFAULT_WEIGHTS && DEFAULT_WEIGHTS[c]) || {};
-      for (const [d] of DIMS) r[d] = Number(def[d]) || 0;
-    }
-    res[c] = r;
-  }
-  return res;
-}
-
 /* ---------- 渲染 ---------- */
 function render(d) {
   const p = d.player, s = d.score;
   const band = bandOf(s.T);
-  const W = normalizeWeights(s.weights || APPLIED_WEIGHTS || DEFAULT_WEIGHTS);
 
   const dims = DIMS.map(([k, label]) => {
     const z = s.dims[k] || 0;
@@ -128,11 +98,10 @@ function render(d) {
   }).join('');
 
 
-  const hidden = p.hidden ? `<span class="chip warn">该玩家隐藏了战绩，数据可能不完整</span>` : '';
+  const hidden = p.hidden ? `<span class="chip warn">该玩家隐藏了战绩</span>` : '';
   const cand = d.candidates && d.candidates.length > 1
     ? `<div class="note" style="margin-top:8px">多个同名匹配：${d.candidates.slice(0, 6).map((n) => `<a href="#" data-q="${escapeHtml(n)}">${escapeHtml(n)}</a>`).join(' · ')}</div>`
     : '';
-  const custom = s.weights ? `<span class="chip" style="color:#9fd8ea;border-color:rgba(76,201,240,.4)">自定义权重已应用</span>` : '';
 
   out.innerHTML = `
   <div class="card">
@@ -140,7 +109,7 @@ function render(d) {
       <div class="gauge">
         <div class="T" style="color:${band[2]}">${fmt(s.T)}</div>
         <div class="band" style="color:${band[2]};background:${band[2]}1f">${band[1]}</div>
-        <div class="sub">超过 ${s.percentile}% 的玩家 · ±${s.ci}</div>
+        <div class="sub">超过 ${s.percentile}% 的玩家</div>
       </div>
       <div class="who">
         <h2>${escapeHtml(p.name)}</h2>
@@ -149,7 +118,6 @@ function render(d) {
           <span class="chip">ID ${p.id}</span>
           <span class="chip">随机战 ${fmt(p.pvp.battles)} 场</span>
           <span class="chip">胜率 ${p.pvp.winrate.toFixed(2)}%</span>
-          ${custom}
           ${hidden}
         </div>
         <div class="kpis">
@@ -164,12 +132,12 @@ function render(d) {
   </div>
 
   <div class="card">
-    <div class="sec-title">分数分布（按 wowsdb 公开档位拟合的实际人群分布；1500 = 中位账号）</div>
-    ${distChart(s.T, s.percentile)}
+    <div class="sec-title">分数分布</div>
+    ${distChart(s.T)}
   </div>
 
   <div class="card">
-    <div class="sec-title">七维表现（相对同船全服基准，单位：标准差）</div>
+    <div class="sec-title">七维表现</div>
     <div class="dims">${dims}</div>
   </div>
 
@@ -178,18 +146,9 @@ function render(d) {
     <div class="dims">${classes || '<div class="empty">无足够数据</div>'}</div>
   </div>
 
-  <div class="card" id="wcard">
-    <div class="sec-title">自定义权重 · 每个舰种 100 点（剩余全部归零后可应用）</div>
-    ${weightTableHtml(W)}
-    <div class="wfoot">
-      <button id="wreset" class="wsecondary">重置默认</button>
-      <button id="wapply" class="wprimary" disabled>按此权重计算</button>
-    </div>
-  </div>
-
   <div class="card" id="shipcard">
     <div class="shipbar">
-      <div class="sec-title" style="margin:0">全部舰船（含低场次，按 n/(n+30) 收缩加权；单船分 = 1500 + 500·C）</div>
+      <div class="sec-title" style="margin:0">全部舰船</div>
       <div class="sorts">
         <select id="tierFilter" class="tiersel" title="按等级筛选"></select>
         <select id="classFilter" class="tiersel" title="按舰种筛选"></select>
@@ -211,11 +170,10 @@ function render(d) {
       <div class="inner">
         1. 每艘船、每个维度算 <code>z = clip(ln(实际/基准) / σ, −3, 3)</code>；σ 为设定的经验常数：
         ${DIMS.map(([k]) => `<code>${k}=${d.params.sigma[k].toFixed(3)}</code>`).join(' ')}<br>
-        2. 按舰种权重加权成综合比值 <code>C</code>（权重可在上方自定义）；<br>
+        2. 按舰种权重加权成综合比值 <code>C</code>；<br>
         3. 小样本收缩 <code>C' = C × n/(n+30)</code>，1 场的新船只按 3.2% 权重计入；<br>
         4. 按场次加权成账号原始分 <code>Z</code>；<br>
-        5. 用经验分布做映射（1500 = 全服中位，500 = 1 个标准差，分位夹紧 0.135%–99.865%）：<code>T = 1500 + 500·(C + 0.084) / 0.244</code>，正好覆盖 0–3000。<br>
-        <span style="color:#65748c">基准取自 wowsdb 公开表（三区合并），与亚服单服基准存在 4–9% 差异；分布参数由 wowsdb 公开的百分位档位反推（中位综合比值 0.916、标准差 0.244），非人群实测。置信区间按场次估算。</span>
+        5. 用经验分布做映射（1500 = 全服中位，500 = 1 个标准差）：<code>T = 1500 + 500·(C + 0.084) / 0.244</code>。<br>
       </div>
     </details>
   </div>`;
@@ -223,114 +181,11 @@ function render(d) {
   out.querySelectorAll('a[data-q]').forEach((a) => {
     a.addEventListener('click', (e) => { e.preventDefault(); input.value = a.dataset.q; search(a.dataset.q); });
   });
-  bindWeightEditor(W);
   bindShips(s.ships || []);
 }
 
-/* ---------- 权重表 ---------- */
-function weightTableHtml(W) {
-  const head = `<tr><th>舰种</th>${DIMS.map(([, l]) => `<th>${l}</th>`).join('')}<th>剩余</th></tr>`;
-  const rows = CLASSES.map(([c, label]) => {
-    const cells = DIMS.map(([dim]) => `
-      <td class="wcell" data-d="${dim}">
-        <button class="wbtn" data-act="minus" type="button">−</button>
-        <input class="winput" type="number" min="0" max="100" value="${W[c][dim]}">
-        <button class="wbtn" data-act="plus" type="button">+</button>
-      </td>`).join('');
-    return `<tr data-c="${c}"><td class="wname">${label}</td>${cells}<td class="wremain">0</td></tr>`;
-  }).join('');
-  return `<div class="wscroll"><table class="wtable"><thead>${head}</thead><tbody>${rows}</tbody></table></div>`;
-}
-
-function bindWeightEditor(W) {
-  const card = document.getElementById('wcard');
-  if (!card) return;
-  const applyBtn = card.querySelector('#wapply');
-  const resetBtn = card.querySelector('#wreset');
-  const rows = [...card.querySelectorAll('tbody tr')];
-
-  const readRow = (tr) => {
-    const vals = {};
-    tr.querySelectorAll('.wcell').forEach((td) => {
-      vals[td.dataset.d] = Math.max(0, Math.min(100, Number(td.querySelector('.winput').value) || 0));
-    });
-    return vals;
-  };
-
-  const refresh = () => {
-    let allZero = true;
-    rows.forEach((tr) => {
-      const vals = readRow(tr);
-      let sum = 0;
-      DIMS.forEach(([d]) => { sum += vals[d]; });
-      const remain = Math.max(0, 100 - sum);
-      const remCell = tr.querySelector('.wremain');
-      remCell.textContent = remain;
-      remCell.className = 'wremain' + (remain === 0 ? ' done' : '');
-      if (remain !== 0) allZero = false;
-      tr.querySelectorAll('.wcell').forEach((td) => {
-        const inp = td.querySelector('.winput');
-        const v = vals[td.dataset.d];
-        if (Number(inp.value) !== v) inp.value = v;
-        td.querySelector('[data-act="plus"]').disabled = remain <= 0;
-        td.querySelector('[data-act="minus"]').disabled = v <= 0;
-        inp.max = String(v + remain);
-      });
-    });
-    applyBtn.disabled = !allZero;
-    applyBtn.classList.toggle('ready', allZero);
-  };
-
-  card.addEventListener('click', (e) => {
-    const b = e.target.closest('.wbtn');
-    if (!b) return;
-    const td = b.closest('.wcell');
-    const tr = b.closest('tr');
-    const inp = td.querySelector('.winput');
-    const vals = readRow(tr);
-    const sum = DIMS.reduce((a, [d]) => a + vals[d], 0);
-    const remain = 100 - sum;
-    let v = Number(inp.value) || 0;
-    if (b.dataset.act === 'plus') { if (remain <= 0) return; v += 1; }
-    else { if (v <= 0) return; v -= 1; }
-    inp.value = Math.max(0, Math.min(100, v));
-    refresh();
-  });
-
-  card.addEventListener('input', (e) => {
-    if (!e.target.classList.contains('winput')) return;
-    const tr = e.target.closest('tr');
-    const vals = readRow(tr);
-    const sum = DIMS.reduce((a, [d]) => a + vals[d], 0);
-    if (sum > 100) {
-      const others = sum - vals[e.target.closest('.wcell').dataset.d];
-      e.target.value = String(Math.max(0, 100 - others));
-    }
-    refresh();
-  });
-
-  applyBtn.addEventListener('click', () => {
-    const payload = {};
-    rows.forEach((tr) => { payload[tr.dataset.c] = readRow(tr); });
-    search(CURRENT_Q, payload);
-  });
-
-  resetBtn.addEventListener('click', () => {
-    const def = normalizeWeights(DEFAULT_WEIGHTS);
-    rows.forEach((tr) => {
-      const c = tr.dataset.c;
-      tr.querySelectorAll('.wcell').forEach((td) => {
-        td.querySelector('.winput').value = def[c][td.dataset.d];
-      });
-    });
-    refresh();
-  });
-
-  refresh();
-}
-
 /* ---------- 分布曲线 ---------- */
-function distChart(T, percentile) {
+function distChart(T) {
   const W = 1000, H = 260, PADL = 46, PADR = 16, PADT = 34, PADB = 34;
   const lo = 0, hi = 3000;
   const x = (v) => PADL + ((v - lo) / (hi - lo)) * (W - PADL - PADR);
@@ -394,8 +249,7 @@ function distChart(T, percentile) {
     <text x="${x(clampT).toFixed(1)}" y="14" fill="#e8b455" font-size="13" font-weight="700" text-anchor="middle">你 ${Math.round(T)}</text>
     <text x="8" y="14" fill="#65748c" font-size="11">玩家人数</text>
     ${ticks}
-  </svg>
-  <div class="distnote">所在位置右侧为更强玩家：约 ${percentile}% 的人低于你</div>`;
+  </svg>`;
 }
 /* ---------- 舰船列表：排序 + 分页 ---------- */
 const PAGE_SIZE = 20;
@@ -506,11 +360,10 @@ function drawShips() {
   const start = (SHIP_STATE.page - 1) * PAGE_SIZE;
   const slice = sorted.slice(start, start + PAGE_SIZE);
 
-  const wsp = APPLIED_WEIGHTS ? '&w=' + encodeURIComponent(JSON.stringify(APPLIED_WEIGHTS)) : '';
   const rows = slice.map((sh) => {
     const b = bandOf(sh.tShip);
     const shrink = (sh.battles / (sh.battles + 30) * 100).toFixed(0);
-    const href = `/ship.html?q=${encodeURIComponent(CURRENT_Q)}&sid=${sh.sid}${wsp}`;
+    const href = `/ship.html?q=${encodeURIComponent(CURRENT_Q)}&sid=${sh.sid}`;
     return `<tr data-href="${escapeHtml(href)}" title="查看 ${escapeHtml(sh.name)} 的详细数据">
       <td><a class="shiplink" href="${escapeHtml(href)}" target="_blank" rel="noopener"><span class="tier">${sh.tier}</span>${escapeHtml(sh.name)}<span class="ext">↗</span></a></td>
       <td>${fmt(sh.battles)}</td>

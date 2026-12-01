@@ -48,13 +48,6 @@ $('#swap').addEventListener('click', () => {
   inputB.value = a;
   if (inputA.value && inputB.value) fight();
 });
-document.querySelectorAll('.examples button').forEach((b) => {
-  b.addEventListener('click', () => {
-    inputA.value = b.dataset.a;
-    inputB.value = b.dataset.b;
-    fight();
-  });
-});
 
 function fight() {
   const a = inputA.value.trim();
@@ -141,7 +134,7 @@ function tugCard(a, b, l2) {
   const color = l2.sdEdge >= 0 ? 'linear-gradient(90deg,#4cc9f0,#3ddc97)' : 'linear-gradient(90deg,#ff8f5c,#ff6b6b)';
   const shareA = (l2.shareA * 100).toFixed(1);
   return `<div class="card">
-    <div class="sec-title">同船对决 · 天平</div>
+    <div class="sec-title">同船对决</div>
     <div class="tug">
       <div class="tugbar">
         <span class="tugmid"></span>
@@ -172,8 +165,8 @@ function dimsCard(l1, a, b) {
   }).join('');
 
   return `<div class="card">
-    <div class="sec-title">七维对比 · 相对各自同船基准（单位：标准差）</div>
-    <div class="dimhead"><span>${esc(a.name)}</span><span>中间线 = 持平</span><span>${esc(b.name)}</span></div>
+    <div class="sec-title">七维对比</div>
+    <div class="dimhead"><span>${esc(a.name)}</span><span>持平</span><span>${esc(b.name)}</span></div>
     <div class="dimduels">${rows}</div>
   </div>`;
 }

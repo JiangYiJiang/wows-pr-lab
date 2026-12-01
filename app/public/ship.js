@@ -113,22 +113,18 @@ function render(d) {
           <div class="kpi"><div class="k">收缩权重</div><div class="v">${Math.round(sc.shrink * 100)}%</div></div>
         </div>
         <div class="note" style="margin-top:12px">
-          综合比值 C = <b>${sc.C.toFixed(3)}</b> · 单船分 = 1500 + 500 × C（未收缩）· 队内排名按单船分在该玩家全部 ${d.fleet.total} 艘船中的位置
+          综合比值 C = <b>${sc.C.toFixed(3)}</b>
         </div>
       </div>
     </div>
   </div>
 
   <div class="card">
-    <div class="sec-title">与全服对比（同船全部玩家平均 = 中线）</div>
+    <div class="sec-title">与全服对比</div>
     <div class="cmphead">
       <span>维度</span><span>相对全服</span><span>本船 / 全服</span><span>差距</span><span>百分位</span>
     </div>
     <div class="cmps">${cmps}</div>
-    <div class="note" style="margin-top:14px">
-      百分位按各维度标准差换算（<b>模型估算</b>，非逐人实测）：超过 69% 表示优于约 69% 的同船玩家。
-      伤害/击杀/侦察/抗伤/占点为场均，胜率与存活为百分比。
-    </div>
   </div>
 
   <div class="card">

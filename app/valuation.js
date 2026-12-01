@@ -76,6 +76,7 @@ function computeFleet(shipIds, table) {
       resourceLabel: rec.r ? RES_LABEL[rec.r[0]] || rec.r[0] : '',
       resourcePrice: rec.r ? rec.r[1] : 0,
       dv,
+      rarity: rec.x || '',
       kind: rec.r ? 'resource' : (rec.g > 0 ? 'gold' : (rec.c > 1 ? 'credit' : 'none')),
     });
   }

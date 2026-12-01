@@ -18,9 +18,6 @@ let BUSY = false;
 
 btn.addEventListener('click', () => search(input.value));
 input.addEventListener('keydown', (e) => { if (e.key === 'Enter') search(input.value); });
-document.querySelectorAll('.examples button').forEach((b) => {
-  b.addEventListener('click', () => { input.value = b.dataset.q; search(b.dataset.q); });
-});
 
 (function init() {
   const q = new URLSearchParams(location.search).get('q');
@@ -46,11 +43,11 @@ function search(q) {
     .finally(() => { btn.disabled = false; BUSY = false; });
 }
 
-function item(cls, label, raw, dub, note) {
+function item(cls, label, raw, dub) {
   return `<div class="vitem ${cls}">
     <div class="k">${label}</div>
     <div class="n">${fmt2(raw)}</div>
-    <div class="c">${fmt2(dub)} 达布隆 · ${note}</div>
+    <div class="c">${fmt2(dub)} 达布隆</div>
   </div>`;
 }
 
@@ -68,6 +65,11 @@ function priceText(r) {
   return '—';
 }
 
+function rarityCell(r) {
+  if (!r.rarity) return '<span class="vx none">未知</span>';
+  return `<span class="vx">${esc(r.rarity)}</span>`;
+}
+
 function rowsHtml(ships) {
   const list = ships.filter((r) => {
     if (!FILTER) return true;
@@ -76,11 +78,12 @@ function rowsHtml(ships) {
       || String(r.nationCn || '').toLowerCase().includes(FILTER);
   });
   if (!list.length) {
-    return '<tr><td colspan="6" class="dim" style="text-align:center;padding:26px">没有匹配的舰船</td></tr>';
+    return '<tr><td colspan="7" class="dim" style="text-align:center;padding:26px">没有匹配的舰船</td></tr>';
   }
-  return list.map((r) => `<tr>
+  return list.map((r) => `<tr data-r="${esc(r.rarity || '')}">
     <td>${esc(r.name)}<div class="dim" style="font-size:11px">${esc(r.nationCn)}</div></td>
     <td class="dim">${r.tier}</td>
+    <td>${rarityCell(r)}</td>
     <td class="dim">${esc(r.typeCn)}</td>
     <td><span class="vkind ${r.kind}">${esc(kindLabel(r))}</span></td>
     <td class="num dim">${priceText(r)}</td>
@@ -90,7 +93,7 @@ function rowsHtml(ships) {
 
 function render(d) {
   const s = d.summary;
-  const src = d.source === 'yuyuko' ? 'yuyuko 缓存快照' : '官方战绩船池';
+  const src = d.source === 'yuyuko' ? '第三方船池快照' : '官方战绩船池';
   const cover = s.missingCount ? ` · ${s.missingCount} 艘未收录单价` : '';
   const note = d.note ? `<div class="vnote">${esc(d.note)}</div>` : '';
 
@@ -99,36 +102,36 @@ function render(d) {
     <div class="vtotal">
       <div class="vlabel">港区总价值</div>
       <div class="vnum">${fmt(s.total)}<span>达布隆</span></div>
-      <div class="vsub">${esc(d.player.name || '')} · ${s.shipsCount} 艘 · 数据来源：${src}${cover}</div>
+      <div class="vsub">${esc(d.player.name || '')} · ${s.shipsCount} 艘 · ${src}${cover}</div>
     </div>
     <div class="vgrid">
-      ${item('credit', '银币', s.credit, s.creditDub, '÷1500')}
-      ${item('coal', '煤炭', s.coal, s.coalDub, '÷10')}
-      ${item('steel', '钢铁', s.steel, s.steelDub, '÷1')}
-      ${item('research', '研发点', s.research, s.researchDub, '÷2')}
-      ${item('gold', '达布隆', s.gold, s.goldDub, '直接计入')}
+      ${item('credit', '银币', s.credit, s.creditDub)}
+      ${item('coal', '煤炭', s.coal, s.coalDub)}
+      ${item('steel', '钢铁', s.steel, s.steelDub)}
+      ${item('research', '研发点', s.research, s.researchDub)}
+      ${item('gold', '达布隆', s.gold, s.goldDub)}
     </div>
     ${note}
   </div>
 
   <div class="card">
-    <div class="sec-title">舰船明细 · ${s.shipsCount} 艘（按达布隆等值降序）</div>
+    <div class="sec-title">舰船明细 · ${s.shipsCount} 艘</div>
     <div class="vtools">
       <input id="f" placeholder="过滤舰船名称 / 舰种 / 系别" autocomplete="off" />
-      <span class="dim" style="font-size:12px">${s.pricedCount} 艘有价${s.unpricedCount ? ` · ${s.unpricedCount} 艘无价` : ''}</span>
+      <span class="cnt">${s.pricedCount} 有价${s.unpricedCount ? ` · ${s.unpricedCount} 无价` : ''}</span>
     </div>
     <div class="vscroll">
       <table class="vt">
+        <colgroup>
+          <col class="c1" /><col class="c2" /><col class="c3" /><col class="c4" />
+          <col class="c5" /><col class="c6" /><col class="c7" />
+        </colgroup>
         <thead><tr>
-          <th>舰船</th><th>等级</th><th>舰种</th><th>计价方式</th>
+          <th>舰船</th><th>等级</th><th>稀有度</th><th>舰种</th><th>计价方式</th>
           <th class="num">单价</th><th class="num">达布隆等值</th>
         </tr></thead>
         <tbody id="rows">${rowsHtml(d.ships)}</tbody>
       </table>
-    </div>
-    <div class="vfoot">
-      取价顺序：煤炭/钢铁/研发点 → 达布隆 → 银币，每艘船只取一种，不重复计入。
-      单价库版本 ${esc(d.params.valuationVersion)}，共 ${d.params.valuationCount} 艘。
     </div>
   </div>`;
 
