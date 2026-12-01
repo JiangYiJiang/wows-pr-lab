@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>船坞估值 PK · 战舰世界港口资产对比</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ctext y='26' font-size='26'%3E%E2%9A%93%3C/text%3E%3C/svg%3E" />
+<link rel="stylesheet" href="/style.css" />
+<link rel="stylesheet" href="/chart.css" />
+<style>
+  .vpk-in{flex:1 1 170px;min-width:0}
+  .vpksearch{align-items:center}
+  .vpk-vsin{font-size:11px;letter-spacing:.18em;color:var(--dim2);padding:0 2px}
+
+  /* ---- 总览：A / 中线 / B ---- */
+  .vpk-summary{display:grid;grid-template-columns:1fr auto 1fr;gap:14px;align-items:stretch}
+  @media(max-width:780px){.vpk-summary{grid-template-columns:1fr}}
+  .vpk-side{border:1px solid var(--line);border-radius:16px;padding:17px 18px 15px;background:var(--panel);min-width:0}
+  .vpk-side.win{border-color:rgba(232,180,85,.45);
+    background:linear-gradient(160deg,rgba(232,180,85,.09),rgba(232,180,85,.02))}
+  .vpk-side.b.win{border-color:rgba(76,201,240,.45);
+    background:linear-gradient(160deg,rgba(76,201,240,.09),rgba(76,201,240,.02))}
+  .vpk-nm{font-size:13px;color:var(--txt);font-weight:600;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis}
+  .vpk-total{font-size:clamp(23px,3.2vw,34px);font-weight:800;color:var(--gold);
+    font-variant-numeric:tabular-nums;letter-spacing:-1px;line-height:1.12;margin-top:7px}
+  .vpk-side.b .vpk-total{color:#7fc4ff}
+  .vpk-total span{font-size:12px;font-weight:600;color:var(--dim);margin-left:6px;letter-spacing:0}
+  .vpk-sub{font-size:11.5px;color:var(--dim2);margin-top:8px}
+  .vpk-mid{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:112px}
+  .vpk-vs{font-size:10.5px;letter-spacing:.22em;color:var(--dim2)}
+  .vpk-ratio{font-size:21px;font-weight:800;margin-top:3px;font-variant-numeric:tabular-nums}
+  .vpk-dlt{font-size:11.5px;color:var(--dim2);margin-top:5px;text-align:center;line-height:1.5}
+  .vpk-share{display:flex;height:24px;border-radius:8px;overflow:hidden;margin-top:16px;
+    border:1px solid var(--line);background:rgba(255,255,255,.03)}
+  .vpk-share i{display:flex;align-items:center;justify-content:center;height:100%;
+    font-style:normal;font-size:11px;font-weight:700;color:#0b1220;
+    transition:width .55s cubic-bezier(.2,.8,.2,1)}
+  .vpk-share .a{background:linear-gradient(90deg,#e8b455,#ffd88a)}
+  .vpk-share .b{background:linear-gradient(90deg,#7fc4ff,#4cc9f0)}
+
+  /* ---- 对比表 ---- */
+  .vpkt{width:100%;border-collapse:collapse;font-size:13px}
+  .vpkt th{font-size:11px;letter-spacing:.06em;color:var(--dim2);
+    text-transform:none;text-align:right;padding:0 8px 9px;font-weight:600;white-space:nowrap}
+  .vpkt th:first-child{text-align:left}
+  .vpkt td{padding:9px 8px;border-top:1px solid rgba(255,255,255,.06);text-align:right;
+    font-variant-numeric:tabular-nums;white-space:nowrap}
+  .vpkt td:first-child{text-align:left;color:var(--dim)}
+  .vpkt td b{font-weight:600;color:var(--txt)}
+  .vpkt td .raw{display:block;font-size:10.5px;color:var(--dim2);font-weight:400;margin-top:2px}
+  .vpkt .up{color:#3ddc97}
+  .vpkt .dn{color:#ff9a9a}
+  .vpkt .eq{color:var(--dim2)}
+  .vpkt tr.sum td{border-top:1px solid rgba(255,255,255,.16);font-size:14px}
+  .vpk-tblwrap{overflow-x:auto}
+
+  /* ---- 两个圆 ---- */
+  .vpk-charts{display:flex;gap:20px;align-items:flex-end;justify-content:center;flex-wrap:wrap}
+  .vpk-col{display:flex;flex-direction:column;align-items:center;min-width:0}
+  .vpk-stage{width:100%;max-width:none}
+  .vpk-cap{margin-top:10px;text-align:center;font-size:11.5px;color:var(--dim2);line-height:1.5}
+  .vpk-cap b{display:block;font-size:13px;color:var(--txt);font-weight:600;margin-bottom:2px}
+  .vpk-cols2{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:4px}
+  @media(max-width:780px){.vpk-cols2{grid-template-columns:1fr}}
+  .vpk-r{display:flex;justify-content:space-between;gap:10px;padding:6px 0;
+    border-bottom:1px dashed rgba(255,255,255,.07);font-size:12.5px}
+  .vpk-r:last-child{border-bottom:0}
+  .vpk-r .n{color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .vpk-r .n .raw{font-size:10.5px;color:var(--dim2);margin-left:2px}
+  .vpk-r .v{font-variant-numeric:tabular-nums;color:var(--gold);font-weight:600;flex:0 0 auto}
+  .vpk-empty{font-size:12.5px;color:var(--dim2);padding:6px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="top">
+    <div class="brand"><span class="dot"></span><b>PR LAB</b> · World of Warships</div>
+    <div class="meta">
+      <span>ASIA</span>
+      <a class="pkbtn" href="/valuation">港口估值</a>
+      <a class="pkbtn" href="/">← 返回 PR 查询</a>
+    </div>
+  </div>
+
+  <div class="hero">
+    <div class="titlerow">
+      <h1><em>船坞</em> 估值 PK</h1>
+    </div>
+    <p>两位玩家的港口各按「按计价货币」铺成一张圆形资产图，圆的真实面积严格正比于港区总价值——
+       面积大的一方，就是家底更厚的一方。</p>
+    <div class="search vpksearch">
+      <input id="qa" class="vpk-in" placeholder="玩家 A 昵称" autocomplete="off" spellcheck="false" />
+      <span class="vpk-vsin">VS</span>
+      <input id="qb" class="vpk-in" placeholder="玩家 B 昵称" autocomplete="off" spellcheck="false" />
+      <button id="go">开始对比</button>
+    </div>
+  </div>
+
+  <div id="out"></div>
+
+  <footer class="vfoot">
+    1 达布隆 = 1 钢铁 = 2 研发点 = 10 煤炭 · 1500 银币 = 1 达布隆 · 圆面积 ∝ 港区总价值
+  </footer>
+</div>
+
+<script src="/vendor/d3-dispatch.min.js"></script>
+<script src="/vendor/d3-timer.min.js"></script>
+<script src="/vendor/d3-array.min.js"></script>
+<script src="/vendor/d3-polygon.min.js"></script>
+<script src="/vendor/d3-hierarchy.min.js"></script>
+<script src="/vendor/d3-weighted-voronoi.min.js"></script>
+<script src="/vendor/d3-voronoi-map.min.js"></script>
+<script src="/vendor/d3-voronoi-treemap.min.js"></script>
+<script src="/voronoi-chart.js"></script>
+<script src="/vpk.js"></script>
+</body>
+</html>
