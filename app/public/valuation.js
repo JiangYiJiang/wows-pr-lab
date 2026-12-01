@@ -115,18 +115,13 @@ function render(d) {
   </div>
 
   <div class="card vchartcard">
-    <div class="vchartgrid">
-      <div class="vchartbox">
-        <div class="vcharttitle">按计价货币</div>
-        <div class="vchartstage" id="vc-kind"><div class="vchartload">正在划分资产…</div></div>
-        <div class="vchartlegend" id="lg-kind"></div>
-      </div>
-      <div class="vchartbox">
-        <div class="vcharttitle">按稀有度</div>
-        <div class="vchartstage" id="vc-rarity"><div class="vchartload">正在划分资产…</div></div>
-        <div class="vchartlegend" id="lg-rarity"></div>
-      </div>
+    <div class="vcharttabs" id="vc-tabs" role="tablist">
+      <button class="vtab on" data-k="kind" role="tab" aria-selected="true">按计价货币</button>
+      <button class="vtab" data-k="rarity" role="tab" aria-selected="false">按稀有度</button>
+      <button class="vtab" data-k="nation" role="tab" aria-selected="false">按国家</button>
     </div>
+    <div class="vchartstage" id="vc-stage"><div class="vchartload">正在划分资产…</div></div>
+    <div class="vchartlegend" id="lg"></div>
   </div>
 
   <div class="card">

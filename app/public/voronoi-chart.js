@@ -15,6 +15,7 @@
   const CY = VB / 2;
   const R = 494;
   const ITERATIONS = 20;      // 528 个叶子节点时的实测耗时拐点：20 次 ≈ 0.8s，50 次 ≈ 1.8s
+  const INLINE_MIN = 4;       // 占比 ≥4% 的分类名直接写在色块里，更小的只在图例里给
 
   const PALETTE = {
     '银币': '#3f9c78',
@@ -28,10 +29,27 @@
     '红': '#dd6363',
     '金': '#d9a441',
     '未知': '#6f7a8c',
+    // 国家：13 个系别取色相环上互不重叠的站位，保证相邻大块可辨
+    '美国': '#4479ae',
+    '德国': '#8e8f96',
+    '日本': '#b5534f',
+    '法国': '#5b68b0',
+    '苏联': '#a8506e',
+    '英国': '#3f9784',
+    '意大利': '#6f9c46',
+    '泛亚': '#a89140',
+    '欧洲': '#3d8da8',
+    '泛美': '#b5703f',
+    '英联邦': '#7959a8',
+    '西班牙': '#95569a',
+    '荷兰': '#a85280',
+    '其他': '#6f7a8c',
   };
 
   const KIND_ORDER = ['银币', '煤炭', '钢铁', '研发点', '达布隆'];
   const RARITY_ORDER = ['白', '绿', '蓝', '红', '金', '未知'];
+  const NATION_ORDER = ['美国', '德国', '日本', '法国', '苏联', '英国', '意大利',
+    '泛亚', '欧洲', '泛美', '英联邦', '西班牙', '荷兰', '其他'];
 
   /* ---------- 归类 ---------- */
 
@@ -44,6 +62,10 @@
 
   function rarityOf(s) {
     return ['白', '绿', '蓝', '红', '金'].indexOf(s.rarity) >= 0 ? s.rarity : '未知';
+  }
+
+  function nationOf(s) {
+    return s.nationCn && NATION_ORDER.indexOf(s.nationCn) >= 0 ? s.nationCn : '其他';
   }
 
   /* ---------- 几何工具 ---------- */
@@ -78,6 +100,26 @@
     return [cx / (6 * a), cy / (6 * a)];
   }
 
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
+      { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+    ));
+  }
+
+  function fmtNum(n) {
+    return Math.round(Number(n) || 0).toLocaleString('en-US');
+  }
+
+  /**
+   * 悬停放大倍数：按色块的线性尺寸 s（viewBox 单位）自适应，
+   * 让大小块的「弹起」绝对位移一致——小块的相对放大更夸张，大块只轻微抬起。
+   *   s = 100 → 1.16 倍，s = 75 → 1.21 倍，s ≤ 38 → 封顶 1.5 倍
+   */
+  function popScaleOf(size) {
+    const s = Math.max(size || 0, 1);
+    return Math.max(1.08, Math.min(1.5, 1 + 16 / s));
+  }
+
   /* ---------- 配色：主色 + 明度阶梯 ---------- */
 
   function hexToHsl(hex) {
@@ -103,7 +145,9 @@
   function shade(hex, i) {
     const hsl = hexToHsl(hex);
     const d = STEPS[i % STEPS.length];
-    return 'hsl(' + hsl[0].toFixed(0) + ' ' + Math.max(22, hsl[1] * 0.78).toFixed(0) + '% ' +
+    // 饱和度下限只做「防止完全失色」，不能拉高：德国是刻意选的钢灰，
+    // 强行提到 22% 会变成与法国同色相的蓝紫，13 个系别里就分不出来了
+    return 'hsl(' + hsl[0].toFixed(0) + ' ' + Math.max(8, hsl[1] * 0.78).toFixed(0) + '% ' +
       Math.max(28, Math.min(58, hsl[2] + d)).toFixed(0) + '%)';
   }
 
@@ -144,6 +188,10 @@
           value: s.dv,
           tier: s.tier,
           dv: s.dv,
+          typeCn: s.typeCn || '',
+          nationCn: s.nationCn || '',
+          rarity: rarityOf(s),
+          pay: kindOf(s),
         })),
       };
     });
@@ -162,6 +210,7 @@
       .prng(mulberry32(20261201))(root);
 
     const cells = [];
+    const leaves = [];
     const borders = [];
     const labels = [];
     const legend = [];
@@ -182,13 +231,39 @@
         for (let ci = 0; ci < group.children.length; ci++) {
           const c = group.children[ci];
           if (!c.polygon) continue;
-          const tip = c.data.name + ' · T' + c.data.tier + ' · ' + Math.round(c.data.dv).toLocaleString('en-US') + ' 达布隆';
-          cells.push('<path d="' + toPath(c.polygon) + '" fill="' + shade(base, ci) +
-            '" stroke="#0b1220" stroke-width="1.5" stroke-linejoin="round"><title>' + tip + '</title></path>');
+          const frac = c.value / total;
+          const p = centroidOf(c.polygon);
+          let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+          for (let pi = 0; pi < c.polygon.length; pi++) {
+            const q = c.polygon[pi];
+            if (q[0] < x0) x0 = q[0];
+            if (q[0] > x1) x1 = q[0];
+            if (q[1] < y0) y0 = q[1];
+            if (q[1] > y1) y1 = q[1];
+          }
+          const idx = leaves.length;
+          leaves.push({
+            name: c.data.name,
+            tier: c.data.tier,
+            dv: c.data.dv,
+            typeCn: c.data.typeCn,
+            nationCn: c.data.nationCn,
+            rarity: c.data.rarity,
+            groupLabel: group.data.name,
+            pay: c.data.pay,
+            pct: frac * 100,
+            cx: p[0],
+            cy: p[1],
+            bh: y1 - y0,
+            bw: x1 - x0,
+            k: popScaleOf(Math.sqrt((x1 - x0) * (y1 - y0))),
+          });
+          cells.push('<path class="vcell" data-i="' + idx + '" d="' + toPath(c.polygon) +
+            '" fill="' + shade(base, ci) + '" stroke="#0b1220" stroke-width="1.5" stroke-linejoin="round"/>');
         }
       }
 
-      if (pct >= 4) {
+      if (pct >= INLINE_MIN) {
         const p = centroidOf(group.polygon);
         const fs = pct >= 12 ? 34 : (pct >= 7 ? 28 : 23);
         labels.push('<text x="' + p[0].toFixed(0) + '" y="' + (p[1] - fs * 0.16).toFixed(0) +
@@ -210,51 +285,238 @@
         '<stop offset="0%" stop-color="#16223a"/><stop offset="100%" stop-color="#0a111d"/>' +
         '</radialGradient></defs>' +
         '<circle cx="' + CX + '" cy="' + CY + '" r="' + R + '" fill="url(#vbg)"/>' +
-        cells.join('') + borders.join('') + labels.join('') +
+        '<g class="lay-cells">' + cells.join('') + '</g>' +
+        '<g class="lay-hover" pointer-events="none"></g>' +
+        '<g class="lay-borders">' + borders.join('') + '</g>' +
+        '<g class="lay-labels">' + labels.join('') + '</g>' +
         '</svg>',
       legend: legend.join(''),
       sectors: cells.length,
+      leaves: leaves,
     };
   }
 
-  /* ---------- 对外入口：两圆依次绘制，中间让出主线程 ---------- */
+  /* ---------- 悬停：色块弹起放大 + 高亮 + 浮出船名与价值 ---------- */
+
+  function bindHover(stage, leaves) {
+    const svg = stage.querySelector('svg');
+    if (!svg || !leaves || !leaves.length) return;
+
+    const layer = svg.querySelector('.lay-hover');
+    if (!layer) return;
+
+    // 常驻一张高亮副本，切换色块时只换形状，避免闪烁
+    const hot = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    hot.setAttribute('class', 'vhot');
+    hot.setAttribute('pointer-events', 'none');
+    layer.appendChild(hot);
+
+    let tip = stage.querySelector('.vtip');
+    if (!tip) {
+      tip = document.createElement('div');
+      tip.className = 'vtip';
+      stage.appendChild(tip);
+    }
+
+    let hotIdx = -1;
+
+    function tipHtml(L) {
+      const meta = ['T' + L.tier, L.typeCn, L.nationCn].filter(Boolean).join(' · ');
+      const rare = L.rarity && L.rarity !== '未知'
+        ? ' · <i class="vtiprare" data-r="' + esc(L.rarity) + '">' + esc(L.rarity) + '</i>'
+        : '';
+      // 大类已经说明了计价货币时就不再重复（按计价货币那张图）
+      const pay = L.pay && L.pay !== L.groupLabel ? '计价 ' + esc(L.pay) + ' · ' : '';
+      return '<b>' + esc(L.name) + '</b>' +
+        '<div class="vtipmeta">' + esc(meta) + rare + '</div>' +
+        '<div class="vtipval">' + fmtNum(L.dv) + '<em>达布隆</em></div>' +
+        '<div class="vtipbar"><i style="width:' + Math.min(100, L.pct).toFixed(2) + '%"></i></div>' +
+        '<div class="vtipsub">' + pay + '占港区 ' + L.pct.toFixed(2) + '%</div>';
+    }
+
+    function placeTip(L) {
+      const sr = stage.getBoundingClientRect();
+      const vr = svg.getBoundingClientRect();
+      const kx = vr.width / VB;
+      const ky = vr.height / VB;
+      const x = (vr.left - sr.left) + L.cx * kx;
+      const y = (vr.top - sr.top) + L.cy * ky;
+      const halfH = ((L.bh || 0) * ky) / 2;
+      const tw = tip.offsetWidth;
+      const th = tip.offsetHeight;
+      let left = x - tw / 2;
+      let top = y - halfH - th - 8;
+      let below = false;
+      if (top < 4) { top = y + halfH + 8; below = true; }
+      const maxLeft = Math.max(4, stage.clientWidth - tw - 4);
+      left = Math.max(4, Math.min(maxLeft, left));
+      top = Math.max(4, Math.min(stage.clientHeight - th - 4, top));
+      tip.style.left = left.toFixed(1) + 'px';
+      tip.style.top = top.toFixed(1) + 'px';
+      tip.style.transformOrigin =
+        (Math.max(0, Math.min(100, ((x - left) / Math.max(tw, 1)) * 100))).toFixed(0) + '% ' +
+        (below ? '0%' : '100%');
+    }
+
+    function show(idx) {
+      if (idx === hotIdx) return;
+      const L = leaves[idx];
+      if (!L) return;
+      hotIdx = idx;
+
+      const src = svg.querySelector('.vcell[data-i="' + idx + '"]');
+      if (!src) return;
+      hot.setAttribute('d', src.getAttribute('d'));
+      hot.setAttribute('fill', src.getAttribute('fill'));
+      hot.style.transformOrigin = L.cx.toFixed(1) + 'px ' + L.cy.toFixed(1) + 'px';
+
+      // 先归位再放大：每次切块都重新「弹」一次
+      hot.style.transition = 'none';
+      hot.style.transform = 'scale(1)';
+      hot.classList.add('on');
+      void hot.getBoundingClientRect();
+      hot.style.transition = '';
+      hot.style.transform = 'scale(' + L.k.toFixed(3) + ')';
+
+      tip.innerHTML = tipHtml(L);
+      placeTip(L);
+      tip.classList.add('on');
+    }
+
+    function hide() {
+      hotIdx = -1;
+      hot.classList.remove('on');
+      tip.classList.remove('on');
+    }
+
+    const cellOf = (t) => (t && t.closest ? t.closest('.vcell') : null);
+
+    svg.addEventListener('mouseover', (e) => {
+      const el = cellOf(e.target);
+      if (el) show(Number(el.getAttribute('data-i')));
+    });
+
+    svg.addEventListener('mouseout', (e) => {
+      if (!cellOf(e.target)) return;
+      if (cellOf(e.relatedTarget)) return;   // 移到相邻色块，交给下一次 mouseover
+      hide();
+    });
+
+    svg.addEventListener('mouseleave', hide);
+  }
+
+  /* ---------- 三张图：同一份数据，换一种切法 ---------- */
+
+  const CHARTS = [
+    { key: 'kind', label: '按计价货币', order: KIND_ORDER, keyFn: kindOf },
+    { key: 'rarity', label: '按稀有度', order: RARITY_ORDER, keyFn: rarityOf },
+    { key: 'nation', label: '按国家', order: NATION_ORDER, keyFn: nationOf },
+  ];
+
+  const STATE = { ships: [], cache: {}, active: 'kind' };
+
+  function chartOf(key) {
+    for (let i = 0; i < CHARTS.length; i++) if (CHARTS[i].key === key) return CHARTS[i];
+    return CHARTS[0];
+  }
+
+  function mount(stage, legend, res) {
+    stage.innerHTML = res.svg;
+    if (legend) legend.innerHTML = res.legend;
+    bindHover(stage, res.leaves);
+  }
+
+  // 只画当前选中的那张；画过的缓存下来，来回切换不再重算布局
+  function paint(key) {
+    const cfg = chartOf(key);
+    const stage = document.getElementById('vc-stage');
+    const legend = document.getElementById('lg');
+    if (!stage) return;
+
+    const cached = STATE.cache[cfg.key];
+    if (cached) { mount(stage, legend, cached); return; }
+
+    stage.innerHTML = '<div class="vchartload">正在划分资产…</div>';
+    if (legend) legend.innerHTML = '';
+
+    setTimeout(() => {
+      if (STATE.active !== cfg.key) return;   // 期间切走了，放弃这次布局
+      let res;
+      try {
+        res = drawCircle(buildTree(STATE.ships, cfg.order, cfg.keyFn));
+      } catch (err) {
+        stage.innerHTML = '<div class="vchartfail">绘制失败：' +
+          esc(err && err.message ? err.message : err) + '</div>';
+        return;
+      }
+      STATE.cache[cfg.key] = res;
+      if (STATE.active !== cfg.key) return;
+      mount(stage, legend, res);
+    }, 24);
+  }
+
+  function syncTabs() {
+    const btns = document.querySelectorAll('#vc-tabs .vtab');
+    for (let i = 0; i < btns.length; i++) {
+      const on = btns[i].getAttribute('data-k') === STATE.active;
+      btns[i].classList.toggle('on', on);
+      btns[i].setAttribute('aria-selected', on ? 'true' : 'false');
+    }
+  }
+
+  function wireTabs() {
+    const box = document.getElementById('vc-tabs');
+    if (!box || box.getAttribute('data-wired')) return;
+    box.setAttribute('data-wired', '1');
+    box.addEventListener('click', (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest('.vtab') : null;
+      if (!btn) return;
+      const key = btn.getAttribute('data-k');
+      if (!key || key === STATE.active) return;
+      STATE.active = key;
+      syncTabs();
+      paint(key);
+    });
+  }
+
+  /* ---------- 对外入口 ---------- */
 
   function render(ships) {
-    const stageA = document.getElementById('vc-kind');
-    const stageB = document.getElementById('vc-rarity');
-    const lgA = document.getElementById('lg-kind');
-    const lgB = document.getElementById('lg-rarity');
-    if (!stageA || !stageB) return;
+    const stage = document.getElementById('vc-stage');
+    if (!stage) return;
+
+    STATE.ships = ships || [];
+    STATE.cache = {};   // 换了数据，旧布局作废；标签页之间的缓存仍然复用
 
     if (!window.d3 || !d3.voronoiTreemap) {
-      stageA.innerHTML = '<div class="vchartfail">图表组件未加载</div>';
-      stageB.innerHTML = '<div class="vchartfail">图表组件未加载</div>';
+      stage.innerHTML = '<div class="vchartfail">图表组件未加载</div>';
       return;
     }
 
-    const treeA = buildTree(ships, KIND_ORDER, kindOf);
-    const treeB = buildTree(ships, RARITY_ORDER, rarityOf);
-
-    const jobs = [
-      { tree: treeA, stage: stageA, legend: lgA },
-      { tree: treeB, stage: stageB, legend: lgB },
-    ];
-
-    let i = 0;
-    function step() {
-      if (i >= jobs.length) return;
-      const job = jobs[i++];
-      try {
-        const res = drawCircle(job.tree);
-        job.stage.innerHTML = res.svg;
-        if (job.legend) job.legend.innerHTML = res.legend;
-      } catch (err) {
-        job.stage.innerHTML = '<div class="vchartfail">绘制失败：' + (err && err.message ? err.message : err) + '</div>';
-      }
-      setTimeout(step, 24);
-    }
-    setTimeout(step, 24);
+    wireTabs();
+    syncTabs();
+    paint(STATE.active);
   }
 
-  window.VoronoiChart = { render: render };
+  // 把指定切法画进任意容器（/vpk 的两个圆用这个），不碰标签页与缓存
+  function drawInto(el, ships, key, done) {
+    if (!el) return;
+    const cfg = chartOf(key || 'kind');
+    el.innerHTML = '<div class="vchartload">正在划分资产…</div>';
+    setTimeout(() => {
+      let res;
+      try {
+        res = drawCircle(buildTree(ships || [], cfg.order, cfg.keyFn));
+      } catch (err) {
+        el.innerHTML = '<div class="vchartfail">绘制失败：' +
+          esc(err && err.message ? err.message : err) + '</div>';
+        if (done) done(null);
+        return;
+      }
+      mount(el, null, res);
+      if (done) done(res);
+    }, 24);
+  }
+
+  window.VoronoiChart = { render: render, drawInto: drawInto, palette: PALETTE, kindOrder: KIND_ORDER };
 })();
