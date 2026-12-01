@@ -114,6 +114,21 @@ function render(d) {
     ${note}
   </div>
 
+  <div class="card vchartcard">
+    <div class="vchartgrid">
+      <div class="vchartbox">
+        <div class="vcharttitle">按计价货币</div>
+        <div class="vchartstage" id="vc-kind"><div class="vchartload">正在划分资产…</div></div>
+        <div class="vchartlegend" id="lg-kind"></div>
+      </div>
+      <div class="vchartbox">
+        <div class="vcharttitle">按稀有度</div>
+        <div class="vchartstage" id="vc-rarity"><div class="vchartload">正在划分资产…</div></div>
+        <div class="vchartlegend" id="lg-rarity"></div>
+      </div>
+    </div>
+  </div>
+
   <div class="card">
     <div class="sec-title">舰船明细 · ${s.shipsCount} 艘</div>
     <div class="vtools">
@@ -142,4 +157,6 @@ function render(d) {
       $('#rows').innerHTML = rowsHtml(DATA.ships);
     });
   }
+
+  if (window.VoronoiChart) window.VoronoiChart.render(d.ships);
 }
