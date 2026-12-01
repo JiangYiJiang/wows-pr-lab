@@ -16,6 +16,9 @@ let DATA = null;
 let FILTER = '';
 let BUSY = false;
 
+const PAGE_SIZE = 20;
+let PAGE = 1;
+
 btn.addEventListener('click', () => search(input.value));
 input.addEventListener('keydown', (e) => { if (e.key === 'Enter') search(input.value); });
 
@@ -70,17 +73,8 @@ function rarityCell(r) {
   return `<span class="vx">${esc(r.rarity)}</span>`;
 }
 
-function rowsHtml(ships) {
-  const list = ships.filter((r) => {
-    if (!FILTER) return true;
-    return String(r.name || '').toLowerCase().includes(FILTER)
-      || String(r.typeCn || '').toLowerCase().includes(FILTER)
-      || String(r.nationCn || '').toLowerCase().includes(FILTER);
-  });
-  if (!list.length) {
-    return '<tr><td colspan="7" class="dim" style="text-align:center;padding:26px">没有匹配的舰船</td></tr>';
-  }
-  return list.map((r) => `<tr data-r="${esc(r.rarity || '')}">
+function rowHtml(r) {
+  return `<tr data-r="${esc(r.rarity || '')}">
     <td>${esc(r.name)}<div class="dim" style="font-size:11px">${esc(r.nationCn)}</div></td>
     <td class="dim">${r.tier}</td>
     <td>${rarityCell(r)}</td>
@@ -88,7 +82,36 @@ function rowsHtml(ships) {
     <td><span class="vkind ${r.kind}">${esc(kindLabel(r))}</span></td>
     <td class="num dim">${priceText(r)}</td>
     <td class="num"><b>${r.dv ? fmt2(r.dv) : '<span class="dim">—</span>'}</b></td>
-  </tr>`).join('');
+  </tr>`;
+}
+
+function filtered() {
+  const all = (DATA && DATA.ships) || [];
+  if (!FILTER) return all;
+  return all.filter((r) => String(r.name || '').toLowerCase().includes(FILTER)
+    || String(r.typeCn || '').toLowerCase().includes(FILTER)
+    || String(r.nationCn || '').toLowerCase().includes(FILTER));
+}
+
+/* 舰船明细：分页（与 PR 页同一套样式与交互） */
+function paintTable() {
+  const list = filtered();
+  const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+  PAGE = Math.min(Math.max(1, PAGE), pages);
+  const start = (PAGE - 1) * PAGE_SIZE;
+  const rows = $('#rows');
+  if (rows) {
+    rows.innerHTML = list.length
+      ? list.slice(start, start + PAGE_SIZE).map(rowHtml).join('')
+      : '<tr><td colspan="7" class="dim" style="text-align:center;padding:26px">没有匹配的舰船</td></tr>';
+  }
+  const pager = $('#pager');
+  if (pager) {
+    pager.innerHTML = `
+      <button data-p="prev"${PAGE <= 1 ? ' disabled' : ''}>上一页</button>
+      <span>第 ${PAGE} / ${pages} 页 · 共 ${fmt(list.length)} 艘</span>
+      <button data-p="next"${PAGE >= pages ? ' disabled' : ''}>下一页</button>`;
+  }
 }
 
 function render(d) {
@@ -140,18 +163,34 @@ function render(d) {
           <th>舰船</th><th>等级</th><th>稀有度</th><th>舰种</th><th>计价方式</th>
           <th class="num">单价</th><th class="num">达布隆等值</th>
         </tr></thead>
-        <tbody id="rows">${rowsHtml(d.ships)}</tbody>
+        <tbody id="rows"></tbody>
       </table>
     </div>
+    <div class="pager" id="pager"></div>
   </div>`;
 
   const f = $('#f');
   if (f) {
     f.addEventListener('input', () => {
       FILTER = f.value.trim().toLowerCase();
-      $('#rows').innerHTML = rowsHtml(DATA.ships);
+      PAGE = 1;
+      paintTable();
     });
   }
+
+  const pager = $('#pager');
+  if (pager) {
+    pager.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-p]');
+      if (!b) return;
+      if (b.dataset.p === 'prev') PAGE--;
+      if (b.dataset.p === 'next') PAGE++;
+      paintTable();
+    });
+  }
+
+  PAGE = 1;
+  paintTable();
 
   if (window.VoronoiChart) window.VoronoiChart.render(d.ships);
 }
