@@ -13,12 +13,15 @@ wows-pr\
 ├── start.ps1                  ← 站点启动脚本
 ├── *.html / *.pdf             ← 交付物（8 个）
 ├── app\                       ← PR 查询站点
-│   ├── server.js              ← HTTP 服务（前端 + /api/player + /api/ship）
+│   ├── server.js              ← HTTP 服务（前端 + /api/player + /api/ship + /api/valuation）
 │   ├── scorer.js              ← 评分核心
 │   ├── shipdetail.js          ← 单船详情聚合（Worker 与本地共用）
+│   ├── valuation.js           ← 港口估值核心（Worker 与本地共用）
+│   ├── fleet.js               ← 玩家船池获取（yuyuko 优先 + 官方降级）
 │   ├── build_static_calibration.js
-│   ├── data\                  ← baselines / calibration / shipmeta
+│   ├── data\                  ← baselines / calibration / shipmeta / valuation
 │   └── public\                ← index.html / app.js / style.css / ship.html / ship.js
+│                              ← valuation.html / valuation.js
 ├── previews\                  ← 预览图
 ├── pipeline\                  ← 采集 / 解析 / 生成脚本
 │   └── dumps\                 ← 中间数据与原始响应
@@ -78,6 +81,35 @@ cd C:\Users\m1381\Desktop\wows-pr
 
 
 ---
+---
+
+## 一点六、港口估值（`/valuation`）
+
+按亚服当前单价估算玩家港区全部舰船资产，统一折算为达布隆。
+
+**取价优先级（单船只取其一，绝不重复计入）**：
+
+```
+① 煤炭 / 钢铁 / 研发点价格折算（资源船）
+→ ② 达布隆价 price_gold
+→ ③ 银币白板价 ÷ 1500（四舍五入到十位）
+```
+
+**总价值** = 银币÷1500 + 煤炭÷10 + 钢铁÷1 + 研发点÷2 + 达布隆
+折算比例：`1 达布隆 = 1 钢铁 = 2 研发点 = 10 煤炭；1500 银币 = 1 达布隆`
+
+**船池来源**：优先 yuyuko 公开接口（缓存快照，含从未出击的船）：
+
+- `GET /public/wows/account/ships?server=asia&accountId=`
+- `GET /public/wows/account/ship/info/list?server=asia&accountId=`
+
+第三方不可用时自动降级为官方 `ships/stats` 战绩船池（仅含出击过的船），页面会标注实际来源。
+
+**接口**：`GET /api/valuation?q=<昵称或account_id>`，返回分项汇总、逐船明细、汇率与单价库版本，缓存 10 分钟。
+**数据文件**：`app/data/valuation.json`（1026 艘，按 ship_id 索引，字段 `n/t/y/na/c/g/r/v`），与 `亚服_舰船价值数据库.xlsx` 同源，版本更新后重新导出即可。
+
+---
+
 ## 二、交付物
 
 | 文件 | 内容 |

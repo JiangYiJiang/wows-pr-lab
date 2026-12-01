@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>港口估值 · 战舰世界舰船资产计算</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ctext y='26' font-size='26'%3E%E2%9A%93%3C/text%3E%3C/svg%3E" />
+<link rel="stylesheet" href="/style.css" />
+<style>
+  .vtotal{border:1px solid rgba(232,180,85,.28);border-radius:18px;padding:24px 26px;
+    background:linear-gradient(135deg,rgba(232,180,85,.10),rgba(76,201,240,.05));margin-bottom:18px}
+  .vlabel{font-size:11.5px;letter-spacing:.18em;color:var(--dim2);text-transform:uppercase;margin-bottom:8px}
+  .vnum{font-size:clamp(34px,6vw,54px);font-weight:800;letter-spacing:-1.5px;color:var(--gold);
+    font-variant-numeric:tabular-nums;line-height:1.05}
+  .vnum span{font-size:15px;font-weight:600;color:var(--dim);margin-left:8px;letter-spacing:0}
+  .vsub{font-size:12.5px;color:var(--dim2);margin-top:8px}
+  .vgrid{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}
+  @media(max-width:860px){.vgrid{grid-template-columns:repeat(2,1fr)}}
+  .vitem{border:1px solid var(--line);border-radius:14px;padding:14px 16px;background:var(--panel)}
+  .vitem .k{font-size:11.5px;color:var(--dim2);letter-spacing:.08em;margin-bottom:6px}
+  .vitem .n{font-size:19px;font-weight:700;font-variant-numeric:tabular-nums}
+  .vitem .c{font-size:11.5px;color:var(--dim);margin-top:4px}
+  .vitem.coal{border-color:rgba(120,120,120,.35)}
+  .vitem.steel{border-color:rgba(160,190,210,.3)}
+  .vitem.research{border-color:rgba(160,140,220,.3)}
+  .vitem.gold{border-color:rgba(232,180,85,.35)}
+  .vitem.credit{border-color:rgba(120,200,160,.28)}
+  .vnote{font-size:12.5px;color:var(--dim);border:1px solid rgba(232,180,85,.3);border-radius:12px;
+    padding:11px 14px;background:rgba(232,180,85,.07);margin-top:14px}
+  .vtools{display:flex;gap:10px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+  .vtools input{flex:1;min-width:200px;background:rgba(255,255,255,.05);border:1px solid var(--line);
+    border-radius:10px;padding:9px 13px;color:var(--txt);font-size:13px;outline:none}
+  .vscroll{max-height:560px;overflow:auto;border:1px solid var(--line);border-radius:14px}
+  .vt{width:100%;border-collapse:collapse;font-size:13px}
+  .vt th{position:sticky;top:0;background:#0b1220;color:var(--dim2);font-weight:600;font-size:11.5px;
+    letter-spacing:.08em;text-align:left;padding:11px 12px;border-bottom:1px solid var(--line);z-index:1}
+  .vt td{padding:9px 12px;border-bottom:1px solid rgba(255,255,255,.045);color:var(--txt)}
+  .vt tr:hover td{background:rgba(76,201,240,.05)}
+  .vt .num{text-align:right;font-variant-numeric:tabular-nums}
+  .vt .dim{color:var(--dim)}
+  .vkind{font-size:11px;padding:2px 8px;border-radius:999px;white-space:nowrap}
+  .vkind.resource{background:rgba(160,140,220,.16);color:#c4b5fd}
+  .vkind.gold{background:rgba(232,180,85,.16);color:var(--gold)}
+  .vkind.credit{background:rgba(61,220,151,.14);color:var(--green)}
+  .vkind.none{background:rgba(255,255,255,.06);color:var(--dim2)}
+  .vfoot{font-size:11.5px;color:var(--dim2);margin-top:14px;line-height:1.8}
+  .vfoot b{color:var(--dim);font-weight:600}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="top">
+    <div class="brand"><span class="dot"></span><b>PR LAB</b> · World of Warships</div>
+    <div class="meta">
+      <span>ASIA</span>
+      <span>港口估值</span>
+      <a class="pkbtn" href="/">← 返回 PR 查询</a>
+    </div>
+  </div>
+
+  <div class="hero">
+    <div class="titlerow">
+      <h1><em>港口</em> 估值</h1>
+    </div>
+    <p>输入游戏昵称，按亚服当前单价估算港区舰船资产，统一折算为达布隆。</p>
+
+    <div class="search">
+      <input id="q" placeholder="输入游戏昵称，例如 JiangYi_HuaiXi" autocomplete="off" spellcheck="false" />
+      <button id="go">估值</button>
+    </div>
+    <div class="examples">
+      <span>试试：</span>
+      <button data-q="JiangYi_HuaiXi">JiangYi_HuaiXi</button>
+      <button data-q="Reloading_Kawakaze_FOX">Reloading_Kawakaze_FOX</button>
+    </div>
+  </div>
+
+  <div id="out"></div>
+
+  <footer class="vfoot">
+    <div><b>折算规则</b>：1 达布隆 = 1 钢铁 = 2 研发点 = 10 煤炭；1500 银币 = 1 达布隆</div>
+    <div><b>总价值</b> = 银币÷1500 + 煤炭÷10 + 钢铁÷1 + 研发点÷2 + 达布隆；每艘船只按一种货币计价，不重复计入</div>
+    <div><b>单价口径</b>：银币船取白板船体价，不含模块与升级品；达布隆等值四舍五入到十位</div>
+    <div><b>数据说明</b>：舰船单价随版本更新；船池来自第三方缓存快照，可能滞后于游戏内实际</div>
+  </footer>
+</div>
+
+<script src="/valuation.js"></script>
+</body>
+</html>

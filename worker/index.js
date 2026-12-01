@@ -8,13 +8,18 @@ import baselines from '../app/data/baselines.json';
 import calibration from '../app/data/calibration.json';
 import bundledShipMeta from '../app/data/shipmeta.json';
 import namesZh from '../app/data/names_zh_sg.json';
+import valuationData from '../app/data/valuation.json';
 import scorer from '../app/scorer.js';
 import shipdetail from '../app/shipdetail.js';
 import pkcompare from '../app/pkcompare.js';
+import valuation from '../app/valuation.js';
+import fleet from '../app/fleet.js';
 
 const { scoreAccount, DIMS, WEIGHTS } = scorer;
 const { buildShipDetail } = shipdetail;
 const { buildPk } = pkcompare;
+const { computeFleet } = valuation;
+const { getYuyukoFleet } = fleet;
 const BASE = 'https://api.worldofwarships.asia/wows';
 
 const shipMeta = { ...bundledShipMeta };
@@ -319,6 +324,66 @@ async function queryPk(qa, qb, weights, env, ip, origin) {
   return payload;
 }
 
+/** 港口估值：yuyuko 完整船池优先，失败降级官方战绩船池 */
+async function queryValuation(q, env, ip, origin) {
+  const key = `val:v1:${q.toLowerCase()}`;
+  const cached = await cacheGet(origin, key);
+  if (cached) return cached;
+
+  rateInfo(ip);
+
+  const found = await resolveAccount(q, env, origin);
+  if (!found) return { ok: false, error: `找不到昵称「${q}」的玩家，请检查拼写（需与游戏内完全一致）` };
+
+  let shipIds = [];
+  let source = 'yuyuko';
+  let snapshotAt = null;
+  let note = '';
+
+  try {
+    const f = await getYuyukoFleet(found.id, { server: 'asia' });
+    shipIds = f.ships.map((s) => s.shipId);
+    snapshotAt = f.snapshotAt;
+  } catch (e) {
+    source = 'official';
+    note = '第三方船池暂不可用，已降级为官方战绩船池（仅含出击过的船，可能少于实际港口）';
+    const raw = await fetchRaw(found.id, env, origin);
+    shipIds = raw ? raw.rows.map((r) => r.sid) : [];
+  }
+
+  if (!shipIds.length) {
+    return { ok: false, error: '该账号没有可用的船池数据（可能需要先在游戏内出击过，或第三方船池未收录）' };
+  }
+
+  const result = computeFleet(shipIds, valuationData.ships);
+
+  let playerName = /^\d{5,}$/.test(q) ? null : q;
+  if (!playerName) {
+    const info = (await api('account/info', { account_id: found.id }, env))[found.id];
+    if (info) playerName = info.nickname;
+  }
+
+  const payload = {
+    ok: true,
+    player: { id: found.id, name: playerName },
+    source,
+    snapshotAt,
+    note,
+    summary: result.summary,
+    ships: result.ships,
+    missing: result.missing,
+    params: {
+      rates: result.rates,
+      ratesText: result.ratesText,
+      valuationVersion: valuationData.meta.generatedAt,
+      valuationCount: valuationData.meta.count,
+    },
+  };
+
+  await cachePut(origin, key, payload, TTL_RAW * 2);
+  return payload;
+}
+
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
@@ -330,6 +395,19 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const origin = url.origin;
+
+    if (url.pathname === '/api/valuation') {
+      if (!env.WG_APP_ID) return json({ ok: false, error: '服务端未配置 WG_APP_ID' }, 500);
+      const q = (url.searchParams.get('q') || '').trim();
+      if (!q) return json({ ok: false, error: '缺少 q 参数' }, 400);
+      const ip = request.headers.get('cf-connecting-ip') || 'unknown';
+      try {
+        const payload = await queryValuation(q, env, ip, origin);
+        return json(payload);
+      } catch (e) {
+        return json({ ok: false, error: e.message }, e.status || 500);
+      }
+    }
 
     if (url.pathname === '/api/meta') {
       return json({

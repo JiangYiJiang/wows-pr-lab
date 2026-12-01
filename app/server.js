@@ -11,6 +11,8 @@ const path = require('path');
 const { scoreAccount, DIMS } = require('./scorer');
 const { buildShipDetail } = require('./shipdetail');
 const { buildPk } = require('./pkcompare');
+const { computeFleet } = require('./valuation');
+const { getYuyukoFleet } = require('./fleet');
 
 const PORT = Number(process.env.PORT || 5173);
 const HOST = '127.0.0.1';
@@ -25,6 +27,7 @@ const calibration = JSON.parse(fs.readFileSync(path.join(DATA, 'calibration.json
 const sigma = calibration.sigma;
 const shipMetaPath = path.join(DATA, 'shipmeta.json');
 const shipMeta = fs.existsSync(shipMetaPath) ? JSON.parse(fs.readFileSync(shipMetaPath, 'utf8')) : {};
+const valuationData = JSON.parse(fs.readFileSync(path.join(DATA, 'valuation.json'), 'utf8'));
 
 const DIA = { 'ü': 'u', 'ä': 'a', 'ö': 'o', 'é': 'e', 'è': 'e', 'ê': 'e', 'á': 'a', 'à': 'a', 'í': 'i', 'ó': 'o', 'ú': 'u', 'ñ': 'n', 'ç': 'c', 'å': 'a', 'ø': 'o', 'æ': 'ae', 'ß': 'ss', 'ō': 'o', 'ū': 'u' };
 const slugify = (s) => String(s || '').toLowerCase()
@@ -267,6 +270,70 @@ async function queryPk(qa, qb, weights, ip) {
   return payload;
 }
 
+/**
+ * 港口估值：船池优先取 yuyuko 缓存快照（含从未出击的船），不可用时降级官方战绩船池
+ */
+async function queryValuation(q, ip) {
+  const key = 'val|' + q.toLowerCase();
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.t < 10 * 60 * 1000) return hit.payload;
+
+  const rl = rateInfo(ip);
+  if (rl.blocked) {
+    const err = new Error('查询太频繁，请 ' + rl.wait + ' 秒后再试');
+    err.status = 429;
+    throw err;
+  }
+
+  const found = await lookup(q);
+  if (!found) return { ok: false, error: `找不到昵称「${q}」的玩家，请检查拼写（需与游戏内完全一致）` };
+
+  let shipIds = [];
+  let source = 'yuyuko';
+  let snapshotAt = null;
+  let note = '';
+
+  try {
+    const fleet = await getYuyukoFleet(found.id, { server: 'asia' });
+    shipIds = fleet.ships.map((s) => s.shipId);
+    snapshotAt = fleet.snapshotAt;
+  } catch (e) {
+    source = 'official';
+    note = '第三方船池暂不可用，已降级为官方战绩船池（仅含出击过的船，可能少于实际港口）';
+    const raw = await fetchRaw(found.id);
+    shipIds = raw ? raw.rows.map((r) => r.sid) : [];
+  }
+
+  if (!shipIds.length) return { ok: false, error: '该账号没有可用的船池数据（可能需要先在游戏内出击过，或第三方船池未收录）' };
+
+  const result = computeFleet(shipIds, valuationData.ships);
+
+  let playerName = found.name;
+  if (!playerName) {
+    const info = (await api('account/info', { account_id: found.id }))[found.id];
+    if (info) playerName = info.nickname;
+  }
+
+  const payload = {
+    ok: true,
+    player: { id: found.id, name: playerName },
+    source,
+    snapshotAt,
+    note,
+    summary: result.summary,
+    ships: result.ships,
+    missing: result.missing,
+    params: {
+      rates: result.rates,
+      ratesText: result.ratesText,
+      valuationVersion: valuationData.meta.generatedAt,
+      valuationCount: valuationData.meta.count,
+    },
+  };
+  cache.set(key, { t: Date.now(), payload });
+  return payload;
+}
+
 function serveStatic(req, res) {
   let p = decodeURIComponent(req.url.split('?')[0]);
   if (p === '/') p = '/index.html';
@@ -318,6 +385,21 @@ const server = http.createServer(async (req, res) => {
       try {
         const weights = parseWeights(url.searchParams.get('w'));
         const payload = await queryPk(qa, qb, weights, ip);
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify(payload));
+      } catch (e) {
+        res.writeHead(e.status || 500, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: e.message }));
+      }
+      return;
+    }
+    if (url.pathname === '/api/valuation') {
+      if (!APP_ID) { res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify({ ok: false, error: '服务端未配置 WG_APP_ID' })); return; }
+      const ip = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').toString().split(',')[0].trim();
+      const q = (url.searchParams.get('q') || '').trim();
+      if (!q) { res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify({ ok: false, error: '缺少 q 参数' })); return; }
+      try {
+        const payload = await queryValuation(q, ip);
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify(payload));
       } catch (e) {
