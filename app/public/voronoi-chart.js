@@ -16,6 +16,12 @@
   const R = 494;
   const ITERATIONS = 20;      // 528 个叶子节点时的实测耗时拐点：20 次 ≈ 0.8s，50 次 ≈ 1.8s
 
+  // 字号下限（viewBox 单位）。整圆直径 988 单位，页面上实际约 650px，
+  // 缩放比约 0.66，所以 20 单位 ≈ 屏幕上 13px，再小就糊了。
+  // 宁可让极小的分类名溢出到邻块，也不做进一步压缩——看不清比压边更糟。
+  const MIN_FONT = 20;
+  const MIN_PCT = 13;
+
   const PALETTE = {
     '银币': '#3f9c78',
     '煤炭': '#8b78c9',
@@ -156,8 +162,35 @@
     return inside;
   }
 
-  function distToEdges(x, y, poly) {
-    let best = Infinity;
+  /**
+   * 把标签锚点往圆心方向收，直到文字包围盒四角都落在圆内。
+   * 极小的贴边色块（如占比 0.1%）标签必然大于色块本身，
+   * 允许它压到邻块上，但不允许飘到圆外的背景上——那样看着像渲染出错。
+   */
+  function pullInsideCircle(p, halfW, halfH) {
+    let x = p[0], y = p[1];
+    const lim = R - 3;
+    for (let it = 0; it < 12; it++) {
+      let worst = 0;
+      for (let sx = -1; sx <= 1; sx += 2) {
+        for (let sy = -1; sy <= 1; sy += 2) {
+          const d = Math.hypot(x + sx * halfW - CX, y + sy * halfH - CY);
+          if (d > worst) worst = d;
+        }
+      }
+      const over = worst - lim;
+      if (over <= 0.5) break;
+      const dx = CX - x, dy = CY - y;
+      const len = Math.hypot(dx, dy);
+      if (len < 0.5) break;
+      const step = Math.min(over, len);
+      x += (dx / len) * step;
+      y += (dy / len) * step;
+    }
+    return [x, y];
+  }
+
+  function distToEdges(x, y, poly) {    let best = Infinity;
     for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
       const ax = poly[j][0], ay = poly[j][1];
       const bx = poly[i][0], by = poly[i][1];
@@ -184,10 +217,21 @@
 
   /**
    * 一级分类名的二次适配：插入 DOM 后用 getBBox 量真实文字宽度，
-   * 超出内接圆就缩字号；狭长块缩到底仍放不下时横向压缩（textLength），保证不出块。
+   * 超出可用宽度就缩字号，但只缩到 MIN_FONT 为止——再小就放弃收缩、任其压边。
    */
   function fitLabels(scope) {
     const gs = scope.querySelectorAll('.vglabel');
+    if (!gs.length) return;
+    // 圆在窄屏上会缩小，viewBox 单位换算到屏幕像素的比值随之变小。
+    // 按实际渲染宽度反推下限，保证屏幕上不小于 10px（上限 32 单位，防止小屏字号爆炸）
+    let k = 0;
+    try {
+      const rect = scope.querySelector('svg').getBoundingClientRect();
+      const w = rect.width || scope.getBoundingClientRect().width;
+      if (w > 0) k = w / VB;
+    } catch (e) { k = 0; }
+    const floor = k > 0 ? Math.min(MIN_FONT * 1.6, Math.max(MIN_FONT, 10 / k)) : MIN_FONT;
+
     for (let i = 0; i < gs.length; i++) {
       const g = gs[i];
       const aw = parseFloat(g.getAttribute('data-aw'));
@@ -202,10 +246,12 @@
           if (bb.width > w) w = bb.width;
         }
         if (!w || w <= aw) break;
-        const k = Math.max(0.5, aw / w);
+        const s = Math.max(0.5, aw / w);
         for (let t = 0; t < texts.length; t++) {
           const cur = parseFloat(texts[t].getAttribute('font-size')) || 12;
-          texts[t].setAttribute('font-size', Math.max(9, cur * k).toFixed(1));
+          const isName = t === 0;
+          texts[t].setAttribute('font-size',
+            Math.max(isName ? floor : Math.max(MIN_PCT, floor * 0.65), cur * s).toFixed(1));
         }
       }
     }
@@ -375,20 +421,29 @@
       // 面积质心落在块内就用质心，它比「最大内接圆心」更靠块中段；
       // 凹形/月牙形质心跑到块外时再退回内接圆心
       const cen = centroidOf(group.polygon);
-      const lp = pointInPolygon(cen[0], cen[1], group.polygon) ? cen : pole.p;
+      let lp = pointInPolygon(cen[0], cen[1], group.polygon) ? cen : pole.p;
       const aw = Math.max(10, gr * 1.7);          // 标签可用宽度
-      const fs0 = Math.min(34, Math.max(9, Math.min(aw / Math.max(1, gname.length), gr * 1.15)));
+      const fs0 = Math.min(34, Math.max(MIN_FONT, Math.min(aw / Math.max(1, gname.length), gr * 1.15)));
       const showPct = gr >= 14;
+      const fsP = Math.max(MIN_PCT, fs0 * 0.62);
+      // 文字比色块还大时（贴边小分类），把锚点往圆心收，别飘到圆外
+      const hw = Math.max(gname.length * fs0 * 0.52, showPct ? fs0 * 1.9 : 0);
+      const hh = showPct ? fs0 * 0.88 : fs0 * 0.62;
+      lp = pullInsideCircle(lp, hw / 2, hh / 2);
+      // 深色描边垫在字下面：字压到邻块上时仍有轮廓，白字不会糊进亮色块
+      const halo = ' stroke="#0a111d" stroke-opacity=".55" paint-order="stroke"';
       labels.push(
         '<g class="vglabel" data-g="' + esc(gname) + '" data-aw="' + aw.toFixed(1) + '">' +
         '<text x="' + lp[0].toFixed(1) + '" y="' +
         (lp[1] - (showPct ? fs0 * 0.34 : 0)).toFixed(1) +
-        '" text-anchor="middle" dominant-baseline="middle" fill="#ffffff" ' +
-        'font-size="' + fs0.toFixed(1) + '" font-weight="700">' + esc(gname) + '</text>' +
+        '" text-anchor="middle" dominant-baseline="middle" fill="#ffffff"' +
+        ' stroke-width="' + (fs0 * 0.16).toFixed(1) + '"' + halo +
+        ' font-size="' + fs0.toFixed(1) + '" font-weight="700">' + esc(gname) + '</text>' +
         (showPct
           ? '<text x="' + lp[0].toFixed(1) + '" y="' + (lp[1] + fs0 * 0.78).toFixed(1) +
-            '" text-anchor="middle" dominant-baseline="middle" fill="rgba(255,255,255,.72)" ' +
-            'font-size="' + Math.max(7, fs0 * 0.62).toFixed(1) + '">' + pct.toFixed(1) + '%</text>'
+            '" text-anchor="middle" dominant-baseline="middle" fill="rgba(255,255,255,.8)"' +
+            ' stroke-width="' + (fsP * 0.16).toFixed(1) + '"' + halo +
+            ' font-size="' + fsP.toFixed(1) + '">' + pct.toFixed(1) + '%</text>'
           : '') +
         '</g>'
       );
