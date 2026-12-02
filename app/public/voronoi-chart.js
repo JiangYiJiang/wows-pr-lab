@@ -29,6 +29,12 @@
     '红': '#dd6363',
     '金': '#d9a441',
     '未知': '#6f7a8c',
+    // 舰种：沿用游戏内识别习惯，潜青 / 驱黄 / 巡蓝 / 战红 / 航紫
+    '潜艇': '#3f9a86',
+    '驱逐': '#c9a227',
+    '巡洋': '#4a86c8',
+    '战列': '#c25b4e',
+    '航母': '#8b78c9',
     // 国家：13 个系别取色相环上互不重叠的站位，保证相邻大块可辨
     '美国': '#4479ae',
     '德国': '#8e8f96',
@@ -48,6 +54,7 @@
 
   const KIND_ORDER = ['银币', '煤炭', '钢铁', '研发点', '达布隆'];
   const RARITY_ORDER = ['白', '绿', '蓝', '红', '金', '未知'];
+  const TYPE_ORDER = ['潜艇', '驱逐', '巡洋', '战列', '航母', '其他'];
   const NATION_ORDER = ['美国', '德国', '日本', '法国', '苏联', '英国', '意大利',
     '泛亚', '欧洲', '泛美', '英联邦', '西班牙', '荷兰', '其他'];
 
@@ -66,6 +73,17 @@
 
   function nationOf(s) {
     return s.nationCn && NATION_ORDER.indexOf(s.nationCn) >= 0 ? s.nationCn : '其他';
+  }
+
+  // 全称缩成两个字，色块里的标签才放得下
+  const TYPE_SHORT = {
+    '潜艇': '潜艇', '驱逐舰': '驱逐', '巡洋舰': '巡洋',
+    '战列舰': '战列', '航空母舰': '航母',
+  };
+
+  function typeOf(s) {
+    const t = TYPE_SHORT[s.typeCn];
+    return t && TYPE_ORDER.indexOf(t) >= 0 ? t : '其他';
   }
 
   /* ---------- 几何工具 ---------- */
@@ -405,10 +423,11 @@
     svg.addEventListener('mouseleave', hide);
   }
 
-  /* ---------- 三张图：同一份数据，换一种切法 ---------- */
+  /* ---------- 四张图：同一份数据，换一种切法 ---------- */
 
   const CHARTS = [
     { key: 'kind', label: '按计价货币', order: KIND_ORDER, keyFn: kindOf },
+    { key: 'type', label: '按舰种', order: TYPE_ORDER, keyFn: typeOf },
     { key: 'rarity', label: '按稀有度', order: RARITY_ORDER, keyFn: rarityOf },
     { key: 'nation', label: '按国家', order: NATION_ORDER, keyFn: nationOf },
   ];

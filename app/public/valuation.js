@@ -146,6 +146,7 @@ function render(d) {
   <div class="card vchartcard">
     <div class="vcharttabs" id="vc-tabs" role="tablist">
       <button class="vtab on" data-k="kind" role="tab" aria-selected="true">按计价货币</button>
+      <button class="vtab" data-k="type" role="tab" aria-selected="false">按舰种</button>
       <button class="vtab" data-k="rarity" role="tab" aria-selected="false">按稀有度</button>
       <button class="vtab" data-k="nation" role="tab" aria-selected="false">按国家</button>
     </div>
