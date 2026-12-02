@@ -13,10 +13,26 @@ const fmt2 = (n) => {
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const SOURCE_LABEL = {
-  yuyuko: '第三方港口快照',
-  'yuyuko-list': '第三方战舰列表',
-  official: '官方战绩船池',
+  'official-port': '官方港口 · 已授权',
+  'official-played': '官方战绩船池 · 仅出击过',
 };
+
+/** 未授权时的引导块：说明为什么少了船，并给出授权入口 */
+function authBlockHtml(a) {
+  const reason = {
+    none: '官方接口只会返回打过仗的船，港里还没出击的新船算不进来。',
+    expired: '授权已过期（官方令牌最长两周），需要重新授权。',
+    token: '授权已失效，需要重新授权。',
+    mismatch: `当前授权的是「${esc(a.nickname || a.accountId)}」，不是正在查询的这个账号。`,
+    api: '这次没能从官方读到港口列表，稍后重试即可。',
+    empty: '官方返回的港口列表是空的。',
+  }[a.reason] || '还没有授权读取港口。';
+  const to = encodeURIComponent(location.pathname + location.search);
+  return `<div class="vauth">
+    <div class="vauth-t">${reason} 用 WG 账号授权一次，就能读到港内全部舰船。</div>
+    <a class="vauth-b" href="/api/port/login?to=${to}">用 WG 账号授权</a>
+  </div>`;
+}
 
 let DATA = null;
 let FILTER = '';
@@ -29,7 +45,15 @@ btn.addEventListener('click', () => search(input.value));
 input.addEventListener('keydown', (e) => { if (e.key === 'Enter') search(input.value); });
 
 (function init() {
-  const q = new URLSearchParams(location.search).get('q');
+  const sp = new URLSearchParams(location.search);
+  if (sp.get('auth')) {
+    // 授权回调完清掉地址栏参数，避免刷新时重复提示
+    sp.delete('auth');
+    sp.delete('code');
+    const rest = sp.toString();
+    history.replaceState(null, '', location.pathname + (rest ? '?' + rest : ''));
+  }
+  const q = sp.get('q');
   if (q) { input.value = q; search(q); }
 })();
 
@@ -122,9 +146,11 @@ function paintTable() {
 
 function render(d) {
   const s = d.summary;
-  const src = SOURCE_LABEL[d.source] || SOURCE_LABEL.official;
+  const src = SOURCE_LABEL[d.source] || '官方战绩船池';
   const cover = s.missingCount ? ` · ${s.missingCount} 艘未收录单价` : '';
-  const note = d.note ? `<div class="vnote">${esc(d.note)}</div>` : '';
+  const authHint = d.auth && !d.auth.authorized ? authBlockHtml(d.auth) : '';
+  // 授权块已经把「为什么少船」讲清楚了，再叠一条黄色提示就是重复
+  const note = d.note && !authHint ? `<div class="vnote">${esc(d.note)}</div>` : '';
 
   out.innerHTML = `
   <div class="card">
@@ -141,6 +167,7 @@ function render(d) {
       ${item('gold', '达布隆', s.gold, s.goldDub)}
     </div>
     ${note}
+    ${authHint}
   </div>
 
   <div class="card vchartcard">

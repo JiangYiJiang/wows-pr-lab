@@ -14,12 +14,13 @@ import shipdetail from '../app/shipdetail.js';
 import pkcompare from '../app/pkcompare.js';
 import valuation from '../app/valuation.js';
 import fleet from '../app/fleet.js';
+import portAuth from '../app/portauth.js';
 
 const { scoreAccount, DIMS, WEIGHTS } = scorer;
 const { buildShipDetail } = shipdetail;
 const { buildPk } = pkcompare;
 const { computeFleet } = valuation;
-const { getYuyukoFleet } = fleet;
+const { getPortShipIds, isTokenError } = fleet;
 const BASE = 'https://api.worldofwarships.asia/wows';
 
 const shipMeta = { ...bundledShipMeta };
@@ -29,6 +30,9 @@ const RATE_LIMIT = 60;
 const TTL_ACCOUNT = 3600;
 const TTL_RAW = 600;
 const TTL_PAYLOAD = 300;
+
+/** 这些授权态属于临时失败，估值结果不进缓存，好让重新授权后立刻生效 */
+const RETRYABLE_REASON = ['token', 'expired', 'api', 'empty'];
 
 const DIA = { 'ü': 'u', 'ä': 'a', 'ö': 'o', 'é': 'e', 'è': 'e', 'ê': 'e', 'á': 'a', 'à': 'a', 'í': 'i', 'ó': 'o', 'ú': 'u', 'ñ': 'n', 'ç': 'c', 'å': 'a', 'ø': 'o', 'æ': 'ae', 'ß': 'ss', 'ō': 'o', 'ū': 'u' };
 const slugify = (s) => String(s || '').toLowerCase()
@@ -69,10 +73,15 @@ async function api(pathName, params, env, retries = 2) {
       const res = await fetch(`${BASE}/${pathName}/?${qs}`, { signal: AbortSignal.timeout(9000) });
       if (res.status === 429) { await new Promise((r) => setTimeout(r, 800)); continue; }
       const j = await res.json();
-      if (j.status !== 'ok') throw new Error(`${pathName}: ${j.error && j.error.message}`);
+      if (j.status !== 'ok') {
+        const err = new Error(`${pathName}: ${j.error && j.error.message}`);
+        err.code = (j.error && j.error.code) || '';
+        err.fatal = true; // 业务错误（含令牌失效）不重试
+        throw err;
+      }
       return j.data;
     } catch (e) {
-      if (i === retries) {
+      if (e.fatal || i === retries) {
         if (/INVALID_SEARCH/.test(e.message)) throw new Error('昵称包含不支持的字符（游戏昵称只含英文、数字和符号）');
         throw e;
       }
@@ -324,9 +333,9 @@ async function queryPk(qa, qb, weights, env, ip, origin) {
   return payload;
 }
 
-/** 港口估值：yuyuko 港口船池优先，失败降级官方战绩船池 */
-async function queryValuation(q, env, ip, origin) {
-  const key = `val:v1:${q.toLowerCase()}`;
+/** 港口估值：优先官方 private.port（需本人授权），未授权降级官方战绩船池 */
+async function queryValuation(q, env, ip, origin, tok) {
+  const key = `val:v2:${q.toLowerCase()}|${tok && tok.accountId ? 'a' + tok.accountId : 'anon'}`;
   const cached = await cacheGet(origin, key);
   if (cached) return cached;
 
@@ -336,25 +345,56 @@ async function queryValuation(q, env, ip, origin) {
   if (!found) return { ok: false, error: `找不到昵称「${q}」的玩家，请检查拼写（需与游戏内完全一致）` };
 
   let shipIds = [];
-  let source = 'yuyuko';
+  let source = 'official-played';
   let snapshotAt = null;
   let note = '';
 
-  try {
-    const f = await getYuyukoFleet(found.id, { server: 'asia' });
-    shipIds = f.ships.map((s) => s.shipId);
-    snapshotAt = f.snapshotAt;
-    source = f.source;
-    note = f.note || '';
-  } catch (e) {
-    source = 'official';
-    note = '第三方船池暂不可用，已降级为官方战绩船池（仅含出击过的船，可能少于实际港口）';
+  const auth = { authorized: false, accountId: null, nickname: '', expiresAt: 0, reason: '' };
+  const sameAccount = !!(tok && Number(tok.accountId) === Number(found.id));
+  if (sameAccount) {
+    auth.accountId = tok.accountId;
+    auth.nickname = tok.nickname || '';
+    auth.expiresAt = tok.expiresAt || 0;
+  }
+
+  if (sameAccount && !tok.expired) {
+    try {
+      shipIds = await getPortShipIds(found.id, tok.token, (p, params) => api(p, params, env));
+      if (shipIds.length) {
+        source = 'official-port';
+        snapshotAt = Math.floor(Date.now() / 1000);
+        auth.authorized = true;
+      } else {
+        auth.reason = 'empty';
+        note = '官方返回的港口列表为空，已退回战绩船池';
+      }
+    } catch (e) {
+      if (isTokenError(e)) {
+        auth.reason = 'token';
+        note = '授权已失效，请重新授权以读取完整港口；当前仅统计出击过的船';
+      } else {
+        auth.reason = 'api';
+        note = '港口数据暂时读取失败，已退回战绩船池（仅含出击过的船）';
+      }
+    }
+  } else if (sameAccount && tok.expired) {
+    auth.reason = 'expired';
+    note = '授权已过期，请重新授权以读取完整港口；当前仅统计出击过的船';
+  } else if (tok && !sameAccount) {
+    auth.reason = 'mismatch';
+    note = `当前授权的账号是「${tok.nickname || tok.accountId}」，与查询目标不一致；要查看完整港口请授权该账号`;
+  } else {
+    auth.reason = 'none';
+    note = '未授权读取港口，当前仅统计出击过的船；授权后可计入港内尚未出击的舰船';
+  }
+
+  if (!shipIds.length) {
     const raw = await fetchRaw(found.id, env, origin);
     shipIds = raw ? raw.rows.map((r) => r.sid) : [];
   }
 
   if (!shipIds.length) {
-    return { ok: false, error: '该账号没有可用的船池数据（可能需要先在游戏内出击过，或第三方船池未收录）' };
+    return { ok: false, error: '该账号在官方数据里没有任何舰船记录（可能需要先在游戏内出击过，或授权读取港口）' };
   }
 
   const result = computeFleet(shipIds, valuationData.ships);
@@ -371,6 +411,7 @@ async function queryValuation(q, env, ip, origin) {
     source,
     snapshotAt,
     note,
+    auth,
     summary: result.summary,
     ships: result.ships,
     missing: result.missing,
@@ -382,7 +423,10 @@ async function queryValuation(q, env, ip, origin) {
     },
   };
 
-  await cachePut(origin, key, payload, TTL_RAW * 2);
+  // 令牌失效 / 读港口失败属于临时状态，不写缓存，避免重新授权后仍命中旧的失败结果
+  if (RETRYABLE_REASON.indexOf(auth.reason) < 0) {
+    await cachePut(origin, key, payload, TTL_RAW * 2);
+  }
   return payload;
 }
 
@@ -397,6 +441,57 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const origin = url.origin;
+    const secure = url.protocol === 'https:';
+    const tok = portAuth.openToken(portAuth.readCookie(request.headers.get('cookie'), portAuth.COOKIE_NAME));
+
+    /* ---------- 官方授权：读 private.port ---------- */
+    if (url.pathname === '/api/port/login') {
+      if (!env.WG_APP_ID) return json({ ok: false, error: '服务端未配置 WG_APP_ID' }, 500);
+      const to = url.searchParams.get('to') || '/valuation';
+      return new Response(null, {
+        status: 302,
+        headers: {
+          Location: portAuth.loginUrl(env.WG_APP_ID, origin + '/api/port/callback'),
+          'Set-Cookie': portAuth.redirectCookie(to, secure),
+          'Cache-Control': 'no-store',
+        },
+      });
+    }
+
+    if (url.pathname === '/api/port/callback') {
+      const cb = portAuth.parseCallback(url.searchParams);
+      const to = portAuth.readCookie(request.headers.get('cookie'), portAuth.COOKIE_TO) || '/valuation';
+      const h = new Headers({ 'Cache-Control': 'no-store' });
+      if (!cb.ok) {
+        h.set('Location', '/valuation?auth=err&code=' + encodeURIComponent(cb.code || ''));
+        h.append('Set-Cookie', portAuth.redirectCookie('', secure));
+        return new Response(null, { status: 302, headers: h });
+      }
+      const cookie = portAuth.sealToken(cb.token, cb.accountId, cb.expiresAt, cb.nickname);
+      const maxAge = cb.expiresAt ? cb.expiresAt - Math.floor(Date.now() / 1000) : portAuth.MAX_TTL;
+      h.set('Location', to + (to.indexOf('?') >= 0 ? '&' : '?') + 'auth=ok');
+      h.append('Set-Cookie', portAuth.cookieHeader(cookie, maxAge, secure));
+      h.append('Set-Cookie', portAuth.redirectCookie('', secure));
+      return new Response(null, { status: 302, headers: h });
+    }
+
+    if (url.pathname === '/api/port/logout') {
+      return new Response(null, {
+        status: 302,
+        headers: { Location: '/valuation', 'Set-Cookie': portAuth.clearCookie(secure) },
+      });
+    }
+
+    if (url.pathname === '/api/port/status') {
+      return new Response(JSON.stringify({
+        ok: true,
+        authorized: !!tok && !tok.expired,
+        accountId: tok ? tok.accountId : null,
+        nickname: tok ? tok.nickname : '',
+        expiresAt: tok ? tok.expiresAt : 0,
+        expired: !!(tok && tok.expired),
+      }), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+    }
 
     if (url.pathname === '/api/valuation') {
       if (!env.WG_APP_ID) return json({ ok: false, error: '服务端未配置 WG_APP_ID' }, 500);
@@ -404,7 +499,7 @@ export default {
       if (!q) return json({ ok: false, error: '缺少 q 参数' }, 400);
       const ip = request.headers.get('cf-connecting-ip') || 'unknown';
       try {
-        const payload = await queryValuation(q, env, ip, origin);
+        const payload = await queryValuation(q, env, ip, origin, tok);
         return json(payload);
       } catch (e) {
         return json({ ok: false, error: e.message }, e.status || 500);

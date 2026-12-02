@@ -29,7 +29,7 @@ const NATION_CN = {
   pan_america: '泛美', commonwealth: '英联邦', europe: '欧洲', baltics: '波罗的海',
 };
 
-// 2022 年潜艇重做前的旧 shipId → 现行 shipId（yuyuko 快照里仍可能出现）
+// 2022 年潜艇重做前的旧 shipId → 现行 shipId（老账号的港口里仍可能出现）
 const OLD_SHIP_MAP = {
   4183209968: 4078352368, // Cachalot 抹香鲸
   4181112816: 4076255216, // Salmon 鲑鱼

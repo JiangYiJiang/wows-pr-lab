@@ -18,9 +18,8 @@ const fmt2 = (n) => {
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const SOURCE_LABEL = {
-  yuyuko: '第三方港口快照',
-  'yuyuko-list': '第三方战舰列表',
-  official: '官方战绩船池',
+  'official-port': '官方港口 · 已授权',
+  'official-played': '官方战绩船池 · 仅出击过',
 };
 
 // 原始数量用中式单位，避免一屏全是长数字
@@ -91,7 +90,7 @@ function run() {
 /* ---------- 小工具 ---------- */
 
 function srcText(d) {
-  const s = SOURCE_LABEL[d.source] || SOURCE_LABEL.official;
+  const s = SOURCE_LABEL[d.source] || '官方战绩船池';
   const miss = d.summary.missingCount ? ` · ${d.summary.missingCount} 艘缺单价` : '';
   return s + miss;
 }

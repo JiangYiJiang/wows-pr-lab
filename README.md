@@ -8,7 +8,7 @@
 |---|---|
 | 运行时 | Node 18+（本地 / Render）· Cloudflare Workers（线上） |
 | 前端 | 原生 HTML / CSS / JS，无构建步骤 |
-| 数据来源 | Wargaming 官方 API · yuyuko 公开接口 · wowsdb 公开基准 |
+| 数据来源 | Wargaming 官方 API · WG ID 授权（`private.port`）· wowsdb 公开基准 |
 | 图表 | `d3-voronoi-treemap`（UMD 本地 vendor，约 62 KB） |
 | 许可 | 个人研究用途，不商用 |
 
@@ -43,6 +43,14 @@ npm start                 # http://127.0.0.1:5173
 也可以用附带脚本：`.\start.ps1 -AppId "你的ID" -Port 5173`。
 
 `application_id` 到 [developers.wargaming.net](https://developers.wargaming.net/) 申请。**只放环境变量，不写进任何文件**，服务端所有请求都由它代签。
+
+港口估值想看到「港内全部舰船」，还要在应用设置里把回调地址加进白名单（Redirect URI）：
+
+```
+https://pr.wows-tool.top/api/port/callback
+```
+
+本地调试时再补一条 `http://127.0.0.1:5173/api/port/callback`。没配白名单不会报错，但登录后回不来，会停在官网的错误页。
 
 ### 本地调试 Worker
 
@@ -118,13 +126,23 @@ sdEdge = edge / SHIP_SD            (SHIP_SD = 0.72，单船 C 的离散度)
 
 **总价值** = 银币 ÷ 1500 + 煤炭 ÷ 10 + 钢铁 ÷ 1 + 研发点 ÷ 2 + 达布隆
 
-**船池来源**：yuyuko 港口接口，只取这一份（缓存快照，含从未出击的船）：
+**船池来源**：官方 `wows/account/info` 的私有字段 `extra=private.port`（Ships in Port）。这是官方 API 里唯一能读到「一场都没打过的新船」的入口——`ships/stats` 只返回出击过的船：
 
-- `GET /public/wows/account/ships?server=asia&accountId=`
+```
+GET wows/account/info?account_id=&access_token=&extra=private.port
+→ data[account_id].private.port = [ship_id, ...]
+```
 
-单船战绩列表 `/public/wows/account/ship/info/list` 保留着已卖出船只的战绩，不等于当前港口，因此不参与合并，只在港口接口不可用时临时兜底。
+它属于私有数据，必须带玩家本人的 `access_token`，因此页面上有一个授权入口：
 
-第三方不可用时自动降级为官方 `ships/stats` 战绩船池（只含出击过的船），页面会标注实际来源。
+1. `/api/port/login` 302 到 `api.worldoftanks.asia/wot/auth/login/`，玩家在官网登录；
+2. 登录后回跳 `/api/port/callback?status=ok&access_token=…&account_id=…&expires_at=…`；
+3. 服务端把令牌封进 HttpOnly Cookie（`wgport`），**不落库、不下发前端**；
+4. 查估值时若 Cookie 里的 `account_id` 与查询目标一致，就用它读港口。
+
+令牌有效期受官方限制，**最长两周**，过期后页面提示重新授权。
+
+未授权、令牌过期、或授权账号与查询账号不一致时，自动降级为 `ships/stats` 战绩船池（只含出击过的船），页面标注实际来源并显示授权按钮。令牌失效这类临时失败**不写缓存**，重新授权后立刻生效。
 
 汇总卡片下方是四张 Voronoi 资产图（按计价货币 / 按舰种 / 按稀有度 / 按国家），详见「资产图」一节。
 
@@ -240,7 +258,8 @@ wows-pr-lab/
 │   ├── shipdetail.js             单船详情聚合
 │   ├── pkcompare.js              玩家 PK 对比
 │   ├── valuation.js              港口估值核心
-│   ├── fleet.js                  港口船池获取（yuyuko 港口接口优先，官方降级）
+│   ├── fleet.js                  港口船池读取（官方 private.port）
+│   ├── portauth.js               WG ID 授权：登录地址、令牌 Cookie 封装
 │   ├── build_calibration.js      分布校准表生成
 │   ├── build_static_calibration.js  静态校准表导出
 │   ├── data/
@@ -264,7 +283,7 @@ wows-pr-lab/
 └── start.ps1                      Windows 启动脚本
 ```
 
-`app/server.js` 与 `worker/index.js` 是同一套逻辑的两个运行时，共享 `scorer.js` / `shipdetail.js` / `pkcompare.js` / `valuation.js` / `fleet.js`。改功能要两边同步。
+`app/server.js` 与 `worker/index.js` 是同一套逻辑的两个运行时，共享 `scorer.js` / `shipdetail.js` / `pkcompare.js` / `valuation.js` / `fleet.js` / `portauth.js`。改功能要两边同步。
 
 静态路由规则与 Cloudflare Assets 的 `html_handling` 对齐：`/pk` 会自动补成 `/pk.html`。
 
@@ -273,6 +292,8 @@ wows-pr-lab/
 ## 注意事项
 
 - `WG_APP_ID` 从未写入任何文件，只存在于运行时环境变量 / Worker Secret。
+- 授权拿到的 `access_token` 只存在访客浏览器的 HttpOnly Cookie 里，服务端不落库、不写日志、不下发前端；登出或过期即失效。
+- 港口估值依赖玩家自愿授权。**不授权也能用**，只是只统计出击过的船。
 - 抓取 wows-numbers 需要住宅节点并过 Cloudflare 人机验证，脚本依赖 `puppeteer-core` + 真实 Edge。
 - 浩舰 / wowsdb / wows-numbers 均为第三方站点，数据仅作个人研究，批量抓取与再分发需谨慎。
 - Wargaming 数据不得商用。
