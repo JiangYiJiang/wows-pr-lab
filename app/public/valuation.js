@@ -39,13 +39,13 @@ function renderAuth(a) {
   const exp = md(a.expiresAt);
   let share;
   if (a.share === 'on') {
-    share = `<span class="ashare on">PK 公开港口${a.snapshotAt ? ' · ' + md(a.snapshotAt) : ''}</span>` +
+    share = `<span class="ashare on">公开港口数据${a.snapshotAt ? ' · ' + md(a.snapshotAt) : ''}</span>` +
       `<a class="aabtn ghost sm" href="/api/port/share?on=0">撤回</a>`;
   } else if (a.share === 'off') {
-    share = `<span class="ashare off">PK 不公开</span>` +
+    share = `<span class="ashare off">不公开港口数据</span>` +
       `<a class="aabtn ghost sm" href="/api/port/share?on=1">公开</a>`;
   } else {
-    share = `<span class="ashare ask">PK 公开港口？</span>` +
+    share = `<span class="ashare ask">公开港口数据？</span>` +
       `<a class="aabtn sm" href="/api/port/share?on=1">允许</a>` +
       `<a class="aabtn ghost sm" href="/api/port/share?on=0">不允许</a>`;
   }
