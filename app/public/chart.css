@@ -22,6 +22,10 @@
 .vchartstage svg .lay-borders,.vchartstage svg .lay-labels{pointer-events:none}
 .vchartstage svg .vcell{cursor:pointer}
 
+/* ---- 一级分类名：全部标注在块内，鼠标进入该分类时淡出 ---- */
+.vchartstage svg .vglabel{pointer-events:none;transition:opacity .13s ease}
+.vchartstage svg .vglabel.off{opacity:0}
+
 /* ---- 悬停：色块抬起放大 + 白描边 + 发光投影 ---- */
 .vchartstage svg .vhot{
   opacity:0;transform-box:view-box;pointer-events:none;

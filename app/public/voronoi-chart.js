@@ -15,7 +15,6 @@
   const CY = VB / 2;
   const R = 494;
   const ITERATIONS = 20;      // 528 个叶子节点时的实测耗时拐点：20 次 ≈ 0.8s，50 次 ≈ 1.8s
-  const INLINE_MIN = 4;       // 占比 ≥4% 的分类名直接写在色块里，更小的只在图例里给
 
   const PALETTE = {
     '银币': '#3f9c78',
@@ -118,6 +117,61 @@
     return [cx / (6 * a), cy / (6 * a)];
   }
 
+  /**
+   * 近似「最大内接圆心」：在包围盒内做网格采样，取离多边形边界最远的那个点。
+   * 一级分类名就摆在这个点上——比面积质心稳，凹形、狭长条也不会把字甩到块外。
+   */
+  function poleOfInaccessibility(poly) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let i = 0; i < poly.length; i++) {
+      const q = poly[i];
+      if (q[0] < x0) x0 = q[0];
+      if (q[0] > x1) x1 = q[0];
+      if (q[1] < y0) y0 = q[1];
+      if (q[1] > y1) y1 = q[1];
+    }
+    const N = 24;
+    let best = 0;
+    let bp = [(x0 + x1) / 2, (y0 + y1) / 2];
+
+    for (let i = 1; i < N; i++) {
+      const x = x0 + ((x1 - x0) * i) / N;
+      for (let j = 1; j < N; j++) {
+        const y = y0 + ((y1 - y0) * j) / N;
+        if (!pointInPolygon(x, y, poly)) continue;
+        const d = distToEdges(x, y, poly);
+        if (d > best) { best = d; bp = [x, y]; }
+      }
+    }
+    return { p: bp, r: best, bw: x1 - x0, bh: y1 - y0 };
+  }
+
+  function pointInPolygon(x, y, poly) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i][0], yi = poly[i][1];
+      const xj = poly[j][0], yj = poly[j][1];
+      if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  }
+
+  function distToEdges(x, y, poly) {
+    let best = Infinity;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const ax = poly[j][0], ay = poly[j][1];
+      const bx = poly[i][0], by = poly[i][1];
+      const dx = bx - ax, dy = by - ay;
+      const len2 = dx * dx + dy * dy;
+      let t = len2 ? ((x - ax) * dx + (y - ay) * dy) / len2 : 0;
+      t = t < 0 ? 0 : (t > 1 ? 1 : t);
+      const px = ax + dx * t, py = ay + dy * t;
+      const d = Math.hypot(x - px, y - py);
+      if (d < best) best = d;
+    }
+    return best;
+  }
+
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
       { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
@@ -126,6 +180,35 @@
 
   function fmtNum(n) {
     return Math.round(Number(n) || 0).toLocaleString('en-US');
+  }
+
+  /**
+   * 一级分类名的二次适配：插入 DOM 后用 getBBox 量真实文字宽度，
+   * 超出内接圆就缩字号；狭长块缩到底仍放不下时横向压缩（textLength），保证不出块。
+   */
+  function fitLabels(scope) {
+    const gs = scope.querySelectorAll('.vglabel');
+    for (let i = 0; i < gs.length; i++) {
+      const g = gs[i];
+      const aw = parseFloat(g.getAttribute('data-aw'));
+      if (!(aw > 0)) continue;
+      const texts = g.querySelectorAll('text');
+
+      for (let pass = 0; pass < 3; pass++) {
+        let w = 0;
+        for (let t = 0; t < texts.length; t++) {
+          let bb;
+          try { bb = texts[t].getBBox(); } catch (e) { w = 0; break; }
+          if (bb.width > w) w = bb.width;
+        }
+        if (!w || w <= aw) break;
+        const k = Math.max(0.5, aw / w);
+        for (let t = 0; t < texts.length; t++) {
+          const cur = parseFloat(texts[t].getAttribute('font-size')) || 12;
+          texts[t].setAttribute('font-size', Math.max(9, cur * k).toFixed(1));
+        }
+      }
+    }
   }
 
   /**
@@ -281,14 +364,34 @@
         }
       }
 
-      if (pct >= INLINE_MIN) {
-        const p = centroidOf(group.polygon);
-        const fs = pct >= 12 ? 34 : (pct >= 7 ? 28 : 23);
-        labels.push('<text x="' + p[0].toFixed(0) + '" y="' + (p[1] - fs * 0.16).toFixed(0) +
-          '" text-anchor="middle" fill="#ffffff" font-size="' + fs + '" font-weight="700">' + group.data.name + '</text>');
-        labels.push('<text x="' + p[0].toFixed(0) + '" y="' + (p[1] + fs * 0.86).toFixed(0) +
-          '" text-anchor="middle" fill="rgba(255,255,255,.72)" font-size="' + (fs * 0.66).toFixed(0) + '">' + pct.toFixed(1) + '%</text>');
-      }
+      // 一级分类名一律标注，直接压在块内：位置取最大内接圆心，字号按内接圆
+      // 直径估一档，插进 DOM 后再由 fitLabels 量真实文字宽度收紧
+      const pole = poleOfInaccessibility(group.polygon);
+      // 面积极小的狭条多边形（自相交）会让采样出的内接半径偏大，
+      // 用「占比换算出的等效圆半径」兜一层，字号才不会离谱
+      const rEq = Math.sqrt((pct / 100) * R * R);
+      const gr = Math.max(3, Math.min(pole.r, rEq));
+      const gname = String(group.data.name);
+      // 面积质心落在块内就用质心，它比「最大内接圆心」更靠块中段；
+      // 凹形/月牙形质心跑到块外时再退回内接圆心
+      const cen = centroidOf(group.polygon);
+      const lp = pointInPolygon(cen[0], cen[1], group.polygon) ? cen : pole.p;
+      const aw = Math.max(10, gr * 1.7);          // 标签可用宽度
+      const fs0 = Math.min(34, Math.max(9, Math.min(aw / Math.max(1, gname.length), gr * 1.15)));
+      const showPct = gr >= 14;
+      labels.push(
+        '<g class="vglabel" data-g="' + esc(gname) + '" data-aw="' + aw.toFixed(1) + '">' +
+        '<text x="' + lp[0].toFixed(1) + '" y="' +
+        (lp[1] - (showPct ? fs0 * 0.34 : 0)).toFixed(1) +
+        '" text-anchor="middle" dominant-baseline="middle" fill="#ffffff" ' +
+        'font-size="' + fs0.toFixed(1) + '" font-weight="700">' + esc(gname) + '</text>' +
+        (showPct
+          ? '<text x="' + lp[0].toFixed(1) + '" y="' + (lp[1] + fs0 * 0.78).toFixed(1) +
+            '" text-anchor="middle" dominant-baseline="middle" fill="rgba(255,255,255,.72)" ' +
+            'font-size="' + Math.max(7, fs0 * 0.62).toFixed(1) + '">' + pct.toFixed(1) + '%</text>'
+          : '') +
+        '</g>'
+      );
 
       legend.push(
         '<span class="vlg"><i style="background:' + base + '"></i>' +
@@ -338,6 +441,25 @@
 
     let hotIdx = -1;
 
+    // 一级分类名：鼠标进入某个分类的色块区域就把该分类的名字淡出，
+    // 免得正好压住鼠标下的单船；换到别的分类时恢复上一个、隐掉当前这个
+    const glabels = svg.querySelectorAll('.vglabel');
+    let offGroup = null;
+
+    function setGroupLabel(name) {
+      if (offGroup === name) return;
+      offGroup = name;
+      for (let i = 0; i < glabels.length; i++) {
+        glabels[i].classList.toggle('off', glabels[i].getAttribute('data-g') === name);
+      }
+    }
+
+    function clearGroupLabel() {
+      if (offGroup === null) return;
+      offGroup = null;
+      for (let i = 0; i < glabels.length; i++) glabels[i].classList.remove('off');
+    }
+
     function tipHtml(L) {
       const meta = ['T' + L.tier, L.typeCn, L.nationCn].filter(Boolean).join(' · ');
       const rare = L.rarity && L.rarity !== '未知'
@@ -381,6 +503,7 @@
       const L = leaves[idx];
       if (!L) return;
       hotIdx = idx;
+      setGroupLabel(L.groupLabel);
 
       const src = svg.querySelector('.vcell[data-i="' + idx + '"]');
       if (!src) return;
@@ -405,6 +528,7 @@
       hotIdx = -1;
       hot.classList.remove('on');
       tip.classList.remove('on');
+      clearGroupLabel();
     }
 
     const cellOf = (t) => (t && t.closest ? t.closest('.vcell') : null);
@@ -442,6 +566,7 @@
   function mount(stage, legend, res) {
     stage.innerHTML = res.svg;
     if (legend) legend.innerHTML = res.legend;
+    fitLabels(stage);
     bindHover(stage, res.leaves);
   }
 
