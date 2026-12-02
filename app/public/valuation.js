@@ -14,24 +14,46 @@ const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&':
 
 const SOURCE_LABEL = {
   'official-port': '官方港口 · 已授权',
+  'official-snapshot': '港口快照',
   'official-played': '官方战绩船池 · 仅出击过',
 };
 
-/** 授权状态条：只给状态与入口，不写说明性文案 */
+const md = (ts) => {
+  if (!ts) return '';
+  const d = new Date(ts * 1000);
+  return `${d.getMonth() + 1}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+/** 授权状态条：状态 + 共享意愿 + 两个出口，不写说明性文案 */
 function renderAuth(a) {
   const bar = $('#authbar');
   if (!bar) return;
   const to = encodeURIComponent(location.pathname + location.search);
-  if (a && a.authorized) {
-    const d = a.expiresAt ? new Date(a.expiresAt * 1000) : null;
-    const exp = d ? `${d.getMonth() + 1}-${String(d.getDate()).padStart(2, '0')}` : '';
-    bar.innerHTML = `<span class="aadot on"></span><span>已授权 · ${esc(a.nickname || a.accountId)}${exp ? ' · 至 ' + exp : ''}</span>` +
-      `<a class="aabtn ghost" href="/api/port/logout">退出授权</a>`;
+  if (!a || !a.authorized) {
+    const st = a && a.expired ? '授权已过期' : '未授权';
+    bar.innerHTML = `<span class="aadot${a && a.expired ? ' warn' : ''}"></span><span>${st}</span>` +
+      `<a class="aabtn" href="/api/port/login?to=${to}">授权WG账号</a>`;
     return;
   }
-  const st = a && a.expired ? '授权已过期' : '未授权';
-  bar.innerHTML = `<span class="aadot${a && a.expired ? ' warn' : ''}"></span><span>${st}</span>` +
-    `<a class="aabtn" href="/api/port/login?to=${to}">授权WG账号</a>`;
+
+  const exp = md(a.expiresAt);
+  let share;
+  if (a.share === 'on') {
+    share = `<span class="ashare on">PK 公开港口${a.snapshotAt ? ' · ' + md(a.snapshotAt) : ''}</span>` +
+      `<a class="aabtn ghost sm" href="/api/port/share?on=0">撤回</a>`;
+  } else if (a.share === 'off') {
+    share = `<span class="ashare off">PK 不公开</span>` +
+      `<a class="aabtn ghost sm" href="/api/port/share?on=1">公开</a>`;
+  } else {
+    share = `<span class="ashare ask">PK 公开港口？</span>` +
+      `<a class="aabtn sm" href="/api/port/share?on=1">允许</a>` +
+      `<a class="aabtn ghost sm" href="/api/port/share?on=0">不允许</a>`;
+  }
+
+  bar.innerHTML = `<span class="aadot on"></span>` +
+    `<span>已授权 · ${esc(a.nickname || a.accountId)}${exp ? ' · 至 ' + exp : ''}</span>` +
+    share +
+    `<a class="aabtn ghost" href="/api/port/logout">退出授权</a>`;
 }
 
 function loadAuth() {
@@ -154,7 +176,8 @@ function paintTable() {
 
 function render(d) {
   const s = d.summary;
-  const src = SOURCE_LABEL[d.source] || '官方战绩船池';
+  let src = SOURCE_LABEL[d.source] || '官方战绩船池';
+  if (d.source === 'official-snapshot' && d.snapshotAt) src += ' · ' + md(d.snapshotAt);
   const cover = s.missingCount ? ` · ${s.missingCount} 艘未收录单价` : '';
 
   out.innerHTML = `

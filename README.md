@@ -59,12 +59,15 @@ npx wrangler dev --var WG_APP_ID:你的ID    # http://127.0.0.1:8787
 线上跑在 Cloudflare Workers（`worker/index.js` + Workers Assets 提供静态资源）：
 
 ```powershell
-npx wrangler login                        # 首次
-npx wrangler secret put WG_APP_ID         # 首次
+npx wrangler login                                  # 首次
+npx wrangler secret put WG_APP_ID                   # 首次
+npx wrangler kv namespace create PORT_SNAP          # 首次，把返回的 id 填进 wrangler.toml
 npm run deploy
 ```
 
-备选 Render / Railway：仓库已带 `render.yaml` 和 `Dockerfile`，环境变量填 `WG_APP_ID` 即可。
+`wrangler.toml` 里的 `[[kv_namespaces]] binding = "PORT_SNAP"` 必须存在，否则 Worker 拿不到 KV，船池快照会退化成 isolate 内存（重启即失效，等于没存）。
+
+备选 Render / Railway：仓库已带 `render.yaml` 和 `Dockerfile`，环境变量填 `WG_APP_ID` 即可。这两条路径没有 KV，快照存进程内存。
 
 > `*.workers.dev` 域名在国内被 DNS 污染，直连超时，必须绑自定义域。
 
@@ -138,9 +141,48 @@ GET wows/account/info?account_id=&access_token=&extra=private.port
 
 令牌有效期受官方限制，**最长两周**，过期后页面提示重新授权。
 
-未授权、令牌过期、或授权账号与查询账号不一致时，自动降级为 `ships/stats` 战绩船池（只含出击过的船），页面标注实际来源并显示授权按钮。令牌失效这类临时失败**不写缓存**，重新授权后立刻生效。
-
 汇总卡片下方是四张 Voronoi 资产图（按计价货币 / 按舰种 / 按稀有度 / 按国家），详见「资产图」一节。
+
+#### 三种船池口径
+
+| source | 含义 | 含港内 0 场次新船 | 含已卖出 |
+|---|---|---|---|
+| `official-port` | 本人授权有效，实时读 `private.port` | 是 | 否 |
+| `official-snapshot` | 有人授权过，平台留着船池快照 | 是 | 否 |
+| `official-played` | `ships/stats` 里 `battles > 0` | 否 | 是 |
+
+后两者不是包含关系、差值方向不定：收藏型玩家 `played` 会被低估，卖船周转的玩家 `played` 反而可能更高。所以 PK 时必须标清口径，详见下一节。
+
+#### 船池快照（让别人的 PK 也能用港口口径）
+
+`private.port` 只有账号本人能读，所以别的玩家来查时天然只能拿到 `played`。为了对齐口径，做了一层**只存船 ID 的快照**：
+
+```
+KV key  snap:{account_id}
+value   { ids: [ship_id, ...], at: 快照时间（秒）, ver: 1 }
+TTL     14 天（binding PORT_SNAP）
+```
+
+**存快照而不是存 token**，原因有三：
+
+1. WG 不发 refresh token，`access_token` 两周必然失效，存下来也会静默过期；
+2. token 是账号读写凭证，落库后密钥一旦泄露等于全站玩家港口失守；
+3. PK 只需要船 ID，快照泄露的最坏结果是「这人某天有这些船」，本就是半公开信息。
+
+写入时机：本人同意共享后，每次带着有效令牌来查自己时顺手刷新（零额外请求）。
+读取时机：拿不到实时港口时（没授权 / 过期 / 读取失败）退到快照，`source` 记为 `official-snapshot`。
+
+快照的 `at` 会进缓存键（`val3|q|o{at}`），快照一刷新旧结果自动失效，不会被 10 分钟的缓存挡住。
+
+**共享需要明示同意**，默认不写任何东西：
+
+```
+GET /api/port/share?on=1   同意 → 读一次港口写快照，Cookie wgshare=1
+GET /api/port/share?on=0   撤回 → 直接删 KV 记录，Cookie wgshare=0
+GET /api/port/logout       退出授权 → 连快照一起删
+```
+
+页面顶部状态条只在已授权时显示三个短词：`PK 公开港口？[允许][不允许]`，选过后变成 `PK 公开港口 · 12-02 [撤回]` 或 `PK 不公开 [公开]`。
 
 ### 船坞估值 PK `/vpk`
 
@@ -157,6 +199,17 @@ w = MAXW · √(total / maxTotal)      MAXW = 430px
 
 页面还包含：双边总值卡 + 面积条、数据总览表（五类货币 / 船数 / 均价 / 最贵单船 / 船池交集，末列带差值着色）、船池差异（仅 A / 仅 B 持有的艘数、合计价值与最贵 5 艘）。
 
+#### 口径不一致时
+
+两边 `full` 属性（是否含港内未出击的船）不同时，页面不给出任何比较结论：
+
+- 每侧名字后挂口径徽章 `港口`（绿）/ `快照 12-02`（蓝）/ `战绩`（灰），表头、图注同样带；
+- 差值列统一显示 `≈`，不显示具体数字，也不做红绿着色；
+- 中间的 `×1.13` 倍数改成 `≈1.13`，下方标注 `口径不同`；
+- 面积占比条整条不渲染，胜方边框不加高亮。
+
+各自的总值、船数、均价、船池构成照常显示——数据本身是真的，只是不能拿来做加减。
+
 ### 接口一览
 
 | 接口 | 返回 | 缓存 |
@@ -167,7 +220,17 @@ w = MAXW · √(total / maxTotal)      MAXW = 430px
 | `GET /api/valuation?q=` | 分项汇总、逐船明细、汇率、单价库版本 | 10 分钟 |
 | `GET /api/meta` | 权重、校准参数、样本规模 | — |
 
-`q` 可以是昵称或 account_id。`/api/player` 与 `/api/pk` 额外支持 `&w=<JSON>` 传自定义权重（每舰种 7 维合计须为 100），前端入口已下线，接口保留。
+授权与快照（不返回业务数据）：
+
+| 接口 | 作用 |
+|---|---|
+| `GET /api/port/login?to=` | 302 到 WG 登录页，`to` 记在 10 分钟 Cookie 里 |
+| `GET /api/port/callback` | 收 `access_token`，封进 HttpOnly Cookie `wgport`，回跳 `?auth=ok&q={account_id}` |
+| `GET /api/port/status` | 授权状态 / 到期时间 / 昵称 / 共享意愿 / 快照时间 |
+| `GET /api/port/share?on=1\|0` | 同意或撤回港口船池共享，撤回会真的删 KV |
+| `GET /api/port/logout` | 清 Cookie，连快照一起删 |
+
+`q` 可以是昵称或 account_id。**纯数字一律优先当 account_id**，否则可能被 `account/list` 模糊匹配成别人的昵称；非 ASCII 昵称（国服常见）会跳过昵称搜索，因为 WG 的 `account/list` 会直接报 `INVALID_SEARCH`。`/api/player` 与 `/api/pk` 额外支持 `&w=<JSON>` 传自定义权重（每舰种 7 维合计须为 100），前端入口已下线，接口保留。
 
 服务端限流：每 IP 每分钟 60 次真实查询，超出返回 429。
 
@@ -256,6 +319,7 @@ wows-pr-lab/
 │   ├── valuation.js              港口估值核心
 │   ├── fleet.js                  港口船池读取（官方 private.port）
 │   ├── portauth.js               WG ID 授权：登录地址、令牌 Cookie 封装
+│   ├── snapshot.js               港口船池快照（KV / 内存双实现，只存船 ID）
 │   ├── build_calibration.js      分布校准表生成
 │   ├── build_static_calibration.js  静态校准表导出
 │   ├── data/

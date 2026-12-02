@@ -7,3 +7,8 @@ workers_dev = true
 directory = "./app/public"
 binding = "ASSETS"
 not_found_handling = "none"
+
+# 港口船池快照：只存「某账号某时刻港里有哪些船」，不含 token
+[[kv_namespaces]]
+binding = "PORT_SNAP"
+id = "ed5f68d1dbea4445923d45e83269bb66"

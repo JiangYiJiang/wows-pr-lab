@@ -19,8 +19,31 @@ const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&':
 
 const SOURCE_LABEL = {
   'official-port': '官方港口 · 已授权',
+  'official-snapshot': '港口快照',
   'official-played': '官方战绩船池 · 仅出击过',
 };
+
+/**
+ * 口径是否含「港内未出击的船」
+ *   port / snapshot 含     → full
+ *   played 只含出击过的     → 不含
+ * 两边 full 不一致时，总值、差值、占比、半径比都不能直接比。
+ */
+const FULL = (d) => d.source === 'official-port' || d.source === 'official-snapshot';
+
+const md = (ts) => {
+  if (!ts) return '';
+  const d = new Date(ts * 1000);
+  return `${d.getMonth() + 1}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+function srcBadge(d) {
+  if (d.source === 'official-port') return '<i class="vsrc port">港口</i>';
+  if (d.source === 'official-snapshot') {
+    return `<i class="vsrc snap">快照${d.snapshotAt ? ' ' + md(d.snapshotAt) : ''}</i>`;
+  }
+  return '<i class="vsrc played">战绩</i>';
+}
 
 // 原始数量用中式单位，避免一屏全是长数字
 function cn(n) {
@@ -95,7 +118,9 @@ function srcText(d) {
   return s + miss;
 }
 
-function deltaCell(a, b) {
+function deltaCell(a, b, mixed) {
+  // 口径不同时差值没有意义，用 ≈ 代替具体数字，避免被当成结论
+  if (mixed) return '<td class="eq mix">≈</td>';
   const d = a - b;
   if (!d) return '<td class="eq">—</td>';
   const cls = d > 0 ? 'up' : 'dn';
@@ -117,6 +142,7 @@ function render(a, b) {
   const minT = Math.max(Math.min(ta, tb), 1);
   const ratio = Math.sqrt(maxT / minT);          // 圆半径之比
   const win = ta === tb ? 0 : (ta > tb ? 1 : 2);
+  const MIX = FULL(a) !== FULL(b);               // 两边口径不同：差值/占比不作数
 
   const pctA = ta + tb > 0 ? (ta / (ta + tb)) * 100 : 50;
   const pctB = 100 - pctA;
@@ -144,7 +170,7 @@ function render(a, b) {
       k.label,
       `<b>${fmt2(va)}</b><span class="raw">${cn(ra)}</span>`,
       `<b>${fmt2(vb)}</b><span class="raw">${cn(rb)}</span>`,
-      deltaCell(va, vb)
+      deltaCell(va, vb, MIX)
     );
   }).join('');
 
@@ -152,24 +178,26 @@ function render(a, b) {
     <div class="vpk-side ${cls}${isWin ? ' win' : ''}">
       <div class="vpk-nm">${esc(d.player.name || '')}</div>
       <div class="vpk-total">${fmt(d.summary.total)}<span>达布隆</span></div>
-      <div class="vpk-sub">${d.summary.shipsCount} 艘 · ${esc(srcText(d))}</div>
+      <div class="vpk-sub">${d.summary.shipsCount} 艘 ${srcBadge(d)}</div>
     </div>`;
 
   out.innerHTML = `
   <div class="card">
     <div class="vpk-summary">
-      ${sideHtml(a, 'a', win === 1)}
+      ${sideHtml(a, 'a', win === 1 && !MIX)}
       <div class="vpk-mid">
         <div class="vpk-vs">VS</div>
-        <div class="vpk-ratio">×${(maxT / minT).toFixed(2)}</div>
-        <div class="vpk-dlt">差 ${fmt(Math.abs(ta - tb))}<br />半径比 ${ratio.toFixed(2)}</div>
+        <div class="vpk-ratio">${MIX ? '≈' : '×'}${(maxT / minT).toFixed(2)}</div>
+        <div class="vpk-dlt${MIX ? ' mix' : ''}">${MIX
+          ? '口径不同'
+          : `差 ${fmt(Math.abs(ta - tb))}<br />半径比 ${ratio.toFixed(2)}`}</div>
       </div>
-      ${sideHtml(b, 'b', win === 2)}
+      ${sideHtml(b, 'b', win === 2 && !MIX)}
     </div>
-    <div class="vpk-share" title="按港区总价值占比">
+    ${MIX ? '' : `<div class="vpk-share" title="按港区总价值占比">
       <i class="a" style="width:${pctA.toFixed(2)}%">${pctA >= 14 ? pctA.toFixed(1) + '%' : ''}</i>
       <i class="b" style="width:${pctB.toFixed(2)}%">${pctB >= 14 ? pctB.toFixed(1) + '%' : ''}</i>
-    </div>
+    </div>`}
   </div>
 
   <div class="card">
@@ -179,8 +207,8 @@ function render(a, b) {
         <colgroup><col /><col /><col /><col /></colgroup>
         <thead><tr>
           <th>项目</th>
-          <th>${esc(a.player.name || 'A')}</th>
-          <th>${esc(b.player.name || 'B')}</th>
+          <th>${esc(a.player.name || 'A')} ${srcBadge(a)}</th>
+          <th>${esc(b.player.name || 'B')} ${srcBadge(b)}</th>
           <th>差值</th>
         </tr></thead>
         <tbody>
@@ -188,16 +216,16 @@ function render(a, b) {
             <td>港区总价值</td>
             <td><b>${fmt(ta)}</b></td>
             <td><b>${fmt(tb)}</b></td>
-            ${deltaCell(ta, tb)}
+            ${deltaCell(ta, tb, MIX)}
           </tr>
           ${kindRows}
           ${row('舰船数', `${sa.shipsCount}<span class="raw">有价 ${sa.pricedCount}</span>`,
-            `${sb.shipsCount}<span class="raw">有价 ${sb.pricedCount}</span>`, deltaCell(sa.shipsCount, sb.shipsCount))}
-          ${row('平均每艘', `<b>${fmt(avgA)}</b>`, `<b>${fmt(avgB)}</b>`, deltaCell(Math.round(avgA), Math.round(avgB)))}
+            `${sb.shipsCount}<span class="raw">有价 ${sb.pricedCount}</span>`, deltaCell(sa.shipsCount, sb.shipsCount, MIX))}
+          ${row('平均每艘', `<b>${fmt(avgA)}</b>`, `<b>${fmt(avgB)}</b>`, deltaCell(Math.round(avgA), Math.round(avgB), MIX))}
           ${row('最贵单船',
             bestA ? `${esc(bestA.name)}<span class="raw">${fmt(bestA.dv)}</span>` : '—',
             bestB ? `${esc(bestB.name)}<span class="raw">${fmt(bestB.dv)}</span>` : '—',
-            deltaCell(bestA ? bestA.dv : 0, bestB ? bestB.dv : 0))}
+            deltaCell(bestA ? bestA.dv : 0, bestB ? bestB.dv : 0, MIX))}
           ${row('船池', `${onlyA.length}<span class="raw">仅 A 持有</span>`,
             `${onlyB.length}<span class="raw">仅 B 持有</span>`,
             `<td class="eq">共同 ${shared}</td>`)}
@@ -211,11 +239,11 @@ function render(a, b) {
     <div class="vpk-charts">
       <div class="vpk-col">
         <div class="vpk-stage vchartstage" id="vpk-a"><div class="vchartload">正在划分资产…</div></div>
-        <div class="vpk-cap"><b>${esc(a.player.name || 'A')}</b>${fmt(ta)} 达布隆 · ${sa.shipsCount} 艘</div>
+        <div class="vpk-cap"><b>${esc(a.player.name || 'A')}</b>${fmt(ta)} 达布隆 · ${sa.shipsCount} 艘 ${srcBadge(a)}</div>
       </div>
       <div class="vpk-col">
         <div class="vpk-stage vchartstage" id="vpk-b"><div class="vchartload">正在划分资产…</div></div>
-        <div class="vpk-cap"><b>${esc(b.player.name || 'B')}</b>${fmt(tb)} 达布隆 · ${sb.shipsCount} 艘</div>
+        <div class="vpk-cap"><b>${esc(b.player.name || 'B')}</b>${fmt(tb)} 达布隆 · ${sb.shipsCount} 艘 ${srcBadge(b)}</div>
       </div>
     </div>
     <div class="vchartlegend" id="vpk-lg">${legendHtml(a, b)}</div>

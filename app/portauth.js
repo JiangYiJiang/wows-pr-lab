@@ -25,6 +25,7 @@ const AUTH_HOST = {
 
 const COOKIE_NAME = 'wgport';
 const COOKIE_TO = 'wgport_to';
+const COOKIE_SHARE = 'wgshare';   // '1' 同意把港口船池快照给 PK 用，'0' 拒绝，空=还没选
 const MAX_TTL = 14 * 24 * 3600 - 86400; // 13 天，规避官方两周上限
 
 function authHost(cluster) {
@@ -124,6 +125,19 @@ function redirectCookie(target, secure) {
   return bits.join('; ');
 }
 
+/** 共享意愿：'1' / '0'，与授权同寿命；清空即回到「尚未选择」 */
+function shareCookie(on, maxAge, secure) {
+  const bits = [
+    COOKIE_SHARE + '=' + (on ? '1' : '0'),
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    'Max-Age=' + Math.max(0, Math.floor(maxAge)),
+  ];
+  if (secure) bits.push('Secure');
+  return bits.join('; ');
+}
+
 /** 解析回调参数；失败时带上官方错误码，便于页面提示 */
 function parseCallback(params) {
   const status = params.get('status');
@@ -151,6 +165,7 @@ function parseCallback(params) {
 module.exports = {
   COOKIE_NAME,
   COOKIE_TO,
+  COOKIE_SHARE,
   MAX_TTL,
   loginUrl,
   sealToken,
@@ -159,5 +174,6 @@ module.exports = {
   cookieHeader,
   clearCookie,
   redirectCookie,
+  shareCookie,
   parseCallback,
 };

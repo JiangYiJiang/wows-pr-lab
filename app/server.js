@@ -14,6 +14,7 @@ const { buildPk } = require('./pkcompare');
 const { computeFleet } = require('./valuation');
 const { getPortShipIds, isTokenError } = require('./fleet');
 const portAuth = require('./portauth');
+const snapshot = require('./snapshot');
 
 const PORT = Number(process.env.PORT || 5173);
 // Render 等托管平台要求监听 0.0.0.0；本地仍然可以从 http://127.0.0.1 访问
@@ -42,6 +43,9 @@ const zhNames = (() => {
 
 const cache = new Map(); // q -> {t, payload}
 const rawCache = new Map(); // account_id -> {t, info, rows}
+
+// 港口船池快照：本地没有 KV，退化为进程内 Map
+const snapStore = snapshot.makeStore(null);
 
 /** 这些授权态属于临时失败，估值结果不进缓存，好让重新授权后立刻生效 */
 const RETRYABLE_REASON = ['token', 'expired', 'api', 'empty'];
@@ -96,16 +100,19 @@ async function ensureMeta(ids) {
 }
 
 async function lookup(q) {
+  // 纯数字优先当 account_id：否则可能被 account/list 模糊匹配成别人的昵称
+  if (/^\d{5,}$/.test(q)) return { id: Number(q), name: null };
   // 昵称优先：WoWS 昵称全局唯一，玩家通常也只知道昵称
-  for (const type of ['exact', 'startswith']) {
-    const list = await api('account/list', { search: q, type, limit: 20 });
-    if (list && list.length) {
-      const exact = list.find((x) => x.nickname.toLowerCase() === q.toLowerCase());
-      return { id: (exact || list[0]).account_id, name: (exact || list[0]).nickname, candidates: list.length > 1 ? list.map((x) => x.nickname) : undefined };
+  // 非 ASCII 昵称（国服常见）WG 的 account/list 会直接报 INVALID_SEARCH，先跳过这步
+  if (/^[\x21-\x7E]+$/.test(q)) {
+    for (const type of ['exact', 'startswith']) {
+      const list = await api('account/list', { search: q, type, limit: 20 });
+      if (list && list.length) {
+        const exact = list.find((x) => x.nickname.toLowerCase() === q.toLowerCase());
+        return { id: (exact || list[0]).account_id, name: (exact || list[0]).nickname, candidates: list.length > 1 ? list.map((x) => x.nickname) : undefined };
+      }
     }
   }
-  // 昵称查不到时，纯数字再当 account_id 兜底
-  if (/^\d{5,}$/.test(q)) return { id: Number(q), name: null };
   return null;
 }
 
@@ -280,14 +287,27 @@ async function queryPk(qa, qb, weights, ip) {
 }
 
 /**
- * 港口估值：船池优先取官方 private.port（需玩家本人授权），
- * 未授权或令牌失效时降级为官方战绩船池（只含出击过的船）
+ * 港口估值：三种口径，按可信度从高到低回退
+ *   1. official-port     本人授权有效 → 实时读 private.port（含港内 0 场次新船）
+ *   2. official-snapshot 有人授权过并把快照留在平台上 → 用那批船 ID
+ *   3. official-played   ships/stats 里 battles > 0 的船（不含未出击、含已卖出）
+ *
  * @param {string} q 昵称或 account_id
  * @param {string} ip 限流用
  * @param {object|null} tok openToken() 解出的授权态
+ * @param {boolean} shareOn 本人是否同意把船池快照留给 PK 使用
  */
-async function queryValuation(q, ip, tok) {
-  const key = 'val2|' + q.toLowerCase() + '|' + (tok && tok.accountId ? 'a' + tok.accountId : 'anon');
+async function queryValuation(q, ip, tok, shareOn) {
+  const found = await lookup(q);
+  if (!found) return { ok: false, error: `找不到昵称「${q}」的玩家，请检查拼写（需与游戏内完全一致）` };
+
+  const sameAccount = !!(tok && Number(tok.accountId) === Number(found.id));
+  const live = sameAccount && !tok.expired;
+  // 本人能实时读港口时，快照不参与结果，也就没必要读
+  const snap = live ? null : await snapshot.read(snapStore, found.id);
+
+  // 快照时间进缓存键：快照一旦刷新，旧结果自动失效，不会被 10 分钟的缓存挡住
+  const key = 'val3|' + q.toLowerCase() + '|' + (live ? 'live' : 'o' + (snap ? snap.at : 0));
   const hit = cache.get(key);
   if (hit && Date.now() - hit.t < 10 * 60 * 1000) return hit.payload;
 
@@ -297,9 +317,6 @@ async function queryValuation(q, ip, tok) {
     err.status = 429;
     throw err;
   }
-
-  const found = await lookup(q);
-  if (!found) return { ok: false, error: `找不到昵称「${q}」的玩家，请检查拼写（需与游戏内完全一致）` };
 
   let shipIds = [];
   let source = 'official-played';
@@ -312,22 +329,27 @@ async function queryValuation(q, ip, tok) {
     nickname: '',
     expiresAt: 0,
     reason: '',
+    share: null,
+    snapshotAt: 0,
   };
 
-  const sameAccount = !!(tok && Number(tok.accountId) === Number(found.id));
   if (sameAccount) {
     auth.accountId = tok.accountId;
     auth.nickname = tok.nickname || '';
     auth.expiresAt = tok.expiresAt || 0;
   }
+  if (shareOn === true) auth.share = 'on';
+  else if (shareOn === false) auth.share = 'off';
 
-  if (sameAccount && !tok.expired) {
+  if (live) {
     try {
       shipIds = await getPortShipIds(found.id, tok.token, (p, params) => api(p, params));
       if (shipIds.length) {
         source = 'official-port';
         snapshotAt = Math.floor(Date.now() / 1000);
         auth.authorized = true;
+        // 本人同意共享时顺手刷新快照；未同意则一个字都不落库
+        if (shareOn === true) await snapshot.write(snapStore, found.id, shipIds);
       } else {
         auth.reason = 'empty';
         note = '官方返回的港口列表为空，已退回战绩船池';
@@ -350,6 +372,17 @@ async function queryValuation(q, ip, tok) {
   } else {
     auth.reason = 'none';
     note = '未授权读取港口，当前仅统计出击过的船；授权后可计入港内尚未出击的舰船';
+  }
+
+  // 实时港口拿不到（没授权 / 过期 / 读取失败）时，退到平台上的船池快照
+  if (!shipIds.length && snap) {
+    shipIds = snap.ids;
+    source = 'official-snapshot';
+    snapshotAt = snap.at;
+    auth.snapshotAt = snap.at;
+    // 借道快照时说清来源；token / api 这类临时失败保留原标记，便于前端引导重授权
+    if (!auth.reason || auth.reason === 'none' || auth.reason === 'mismatch') auth.reason = 'snapshot';
+    note = '';
   }
 
   if (!shipIds.length) {
@@ -438,21 +471,59 @@ const server = http.createServer(async (req, res) => {
       }
       const cookie = portAuth.sealToken(cb.token, cb.accountId, cb.expiresAt, cb.nickname);
       const maxAge = cb.expiresAt ? cb.expiresAt - Math.floor(Date.now() / 1000) : portAuth.MAX_TTL;
+      // 授权完直接查一次自己：既给出完整港口，也让服务端有机会刷新船池快照
+      let dest = to + (to.indexOf('?') >= 0 ? '&' : '?') + 'auth=ok';
+      // 用 account_id 回跳：昵称可能是中文，WG 的 account/list 搜不了中文
+      if (cb.accountId && to.indexOf('q=') < 0) dest += '&q=' + cb.accountId;
       res.writeHead(302, {
-        Location: to + (to.indexOf('?') >= 0 ? '&' : '?') + 'auth=ok',
+        Location: dest,
         'Set-Cookie': [portAuth.cookieHeader(cookie, maxAge, secure), portAuth.redirectCookie('', secure)],
         'Cache-Control': 'no-store',
       });
       res.end();
       return;
     }
+    if (url.pathname === '/api/port/share') {
+      const tok = portAuth.openToken(portAuth.readCookie(req.headers.cookie, portAuth.COOKIE_NAME));
+      const on = url.searchParams.get('on') === '1';
+      if (on && (!tok || tok.expired)) {
+        res.writeHead(302, { Location: '/valuation?auth=need' }).end();
+        return;
+      }
+      if (!on && tok) {
+        // 撤回同意 = 真的删掉，不能只改个标记
+        await snapshot.remove(snapStore, tok.accountId);
+      }
+      const maxAge = tok && tok.expiresAt ? tok.expiresAt - Math.floor(Date.now() / 1000) : portAuth.MAX_TTL;
+      const dest = tok ? '/valuation?q=' + encodeURIComponent(tok.nickname || tok.accountId) : '/valuation';
+      res.writeHead(302, {
+        Location: dest,
+        'Set-Cookie': portAuth.shareCookie(on, maxAge, secure),
+        'Cache-Control': 'no-store',
+      });
+      res.end();
+      return;
+    }
     if (url.pathname === '/api/port/logout') {
-      res.writeHead(302, { Location: '/valuation', 'Set-Cookie': portAuth.clearCookie(secure) });
+      // 退出授权 = 连带撤回共享：快照一起删，不留残余
+      const tok = portAuth.openToken(portAuth.readCookie(req.headers.cookie, portAuth.COOKIE_NAME));
+      if (tok) await snapshot.remove(snapStore, tok.accountId);
+      res.writeHead(302, {
+        Location: '/valuation',
+        'Set-Cookie': [portAuth.clearCookie(secure), portAuth.shareCookie(false, 0, secure)],
+        'Cache-Control': 'no-store',
+      });
       res.end();
       return;
     }
     if (url.pathname === '/api/port/status') {
       const tok = portAuth.openToken(portAuth.readCookie(req.headers.cookie, portAuth.COOKIE_NAME));
+      const shareRaw = portAuth.readCookie(req.headers.cookie, portAuth.COOKIE_SHARE);
+      let snapAt = 0;
+      if (tok && shareRaw === '1') {
+        const snap = await snapshot.read(snapStore, tok.accountId);
+        if (snap) snapAt = snap.at;
+      }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify({
         ok: true,
@@ -461,6 +532,8 @@ const server = http.createServer(async (req, res) => {
         nickname: tok ? tok.nickname : '',
         expiresAt: tok ? tok.expiresAt : 0,
         expired: !!(tok && tok.expired),
+        share: shareRaw === '1' ? 'on' : (shareRaw === '0' ? 'off' : null),
+        snapshotAt: snapAt,
       }));
       return;
     }
@@ -512,7 +585,9 @@ const server = http.createServer(async (req, res) => {
       if (!q) { res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify({ ok: false, error: '缺少 q 参数' })); return; }
       try {
         const tok = portAuth.openToken(portAuth.readCookie(req.headers.cookie, portAuth.COOKIE_NAME));
-        const payload = await queryValuation(q, ip, tok);
+        const shareRaw = portAuth.readCookie(req.headers.cookie, portAuth.COOKIE_SHARE);
+        const shareOn = shareRaw === '1' ? true : (shareRaw === '0' ? false : null);
+        const payload = await queryValuation(q, ip, tok, shareOn);
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify(payload));
       } catch (e) {
