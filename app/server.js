@@ -271,7 +271,7 @@ async function queryPk(qa, qb, weights, ip) {
 }
 
 /**
- * 港口估值：船池优先取 yuyuko 缓存快照（含从未出击的船），不可用时降级官方战绩船池
+ * 港口估值：船池取 yuyuko 港口接口（含从未出击的船），不可用时降级官方战绩船池
  */
 async function queryValuation(q, ip) {
   const key = 'val|' + q.toLowerCase();
@@ -297,6 +297,8 @@ async function queryValuation(q, ip) {
     const fleet = await getYuyukoFleet(found.id, { server: 'asia' });
     shipIds = fleet.ships.map((s) => s.shipId);
     snapshotAt = fleet.snapshotAt;
+    source = fleet.source;
+    note = fleet.note || '';
   } catch (e) {
     source = 'official';
     note = '第三方船池暂不可用，已降级为官方战绩船池（仅含出击过的船，可能少于实际港口）';

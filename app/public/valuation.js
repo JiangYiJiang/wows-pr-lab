@@ -12,6 +12,12 @@ const fmt2 = (n) => {
 };
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+const SOURCE_LABEL = {
+  yuyuko: '第三方港口快照',
+  'yuyuko-list': '第三方战舰列表',
+  official: '官方战绩船池',
+};
+
 let DATA = null;
 let FILTER = '';
 let BUSY = false;
@@ -116,7 +122,7 @@ function paintTable() {
 
 function render(d) {
   const s = d.summary;
-  const src = d.source === 'yuyuko' ? '第三方船池快照' : '官方战绩船池';
+  const src = SOURCE_LABEL[d.source] || SOURCE_LABEL.official;
   const cover = s.missingCount ? ` · ${s.missingCount} 艘未收录单价` : '';
   const note = d.note ? `<div class="vnote">${esc(d.note)}</div>` : '';
 

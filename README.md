@@ -118,10 +118,11 @@ sdEdge = edge / SHIP_SD            (SHIP_SD = 0.72，单船 C 的离散度)
 
 **总价值** = 银币 ÷ 1500 + 煤炭 ÷ 10 + 钢铁 ÷ 1 + 研发点 ÷ 2 + 达布隆
 
-**船池来源**：优先 yuyuko 公开接口（缓存快照，含从未出击的船），用两个接口合并去重：
+**船池来源**：yuyuko 港口接口，只取这一份（缓存快照，含从未出击的船）：
 
 - `GET /public/wows/account/ships?server=asia&accountId=`
-- `GET /public/wows/account/ship/info/list?server=asia&accountId=`
+
+单船战绩列表 `/public/wows/account/ship/info/list` 保留着已卖出船只的战绩，不等于当前港口，因此不参与合并，只在港口接口不可用时临时兜底。
 
 第三方不可用时自动降级为官方 `ships/stats` 战绩船池（只含出击过的船），页面会标注实际来源。
 
@@ -234,7 +235,7 @@ wows-pr-lab/
 │   ├── shipdetail.js             单船详情聚合
 │   ├── pkcompare.js              玩家 PK 对比
 │   ├── valuation.js              港口估值核心
-│   ├── fleet.js                  船池获取（yuyuko 优先，官方降级）
+│   ├── fleet.js                  港口船池获取（yuyuko 港口接口优先，官方降级）
 │   ├── build_calibration.js      分布校准表生成
 │   ├── build_static_calibration.js  静态校准表导出
 │   ├── data/

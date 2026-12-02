@@ -324,7 +324,7 @@ async function queryPk(qa, qb, weights, env, ip, origin) {
   return payload;
 }
 
-/** 港口估值：yuyuko 完整船池优先，失败降级官方战绩船池 */
+/** 港口估值：yuyuko 港口船池优先，失败降级官方战绩船池 */
 async function queryValuation(q, env, ip, origin) {
   const key = `val:v1:${q.toLowerCase()}`;
   const cached = await cacheGet(origin, key);
@@ -344,6 +344,8 @@ async function queryValuation(q, env, ip, origin) {
     const f = await getYuyukoFleet(found.id, { server: 'asia' });
     shipIds = f.ships.map((s) => s.shipId);
     snapshotAt = f.snapshotAt;
+    source = f.source;
+    note = f.note || '';
   } catch (e) {
     source = 'official';
     note = '第三方船池暂不可用，已降级为官方战绩船池（仅含出击过的船，可能少于实际港口）';

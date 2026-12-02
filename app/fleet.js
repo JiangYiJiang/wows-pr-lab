@@ -1,11 +1,15 @@
 'use strict';
 /**
- * 玩家船池获取（Node 与 Worker 共用）
+ * 玩家港口船池获取（Node 与 Worker 共用）
  *
- * 首选：yuyuko 公开接口（缓存快照，覆盖“从未出击”的船）
+ * 船池唯一真值来源：yuyuko 港口接口
  *   GET /public/wows/account/ships?server=asia&accountId=
+ *
+ * 仅当港口接口不可用时，退回单船战绩列表（只是备用，不与前者合并）：
  *   GET /public/wows/account/ship/info/list?server=asia&accountId=
- * 降级：调用方传入官方 ships/stats 的战绩船池
+ * 该列表会残留“已卖出但战绩仍保留”的船，因此不能当作港口真值。
+ *
+ * 两者都不可用：由调用方降级为官方 ships/stats 战绩船池（只含出击过的船）。
  *
  * 注意：yuyuko 为第三方服务，数据为快照，可能滞后或不可用；不可用时自动降级。
  */
@@ -25,52 +29,73 @@ async function getJson(url, timeout) {
   return res.json();
 }
 
+/** 港口接口：data 直接是舰船数组 */
+function pickPortShips(body) {
+  const list = body && body.data;
+  if (!Array.isArray(list)) return [];
+  return list.filter((s) => s && s.shipId);
+}
+
+/** 战舰列表接口：data.shipInfo 才是舰船数组，外层还套了一层战绩 */
+function pickListShips(body) {
+  const list = body && body.data && body.data.shipInfo;
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const item of list) {
+    const s = item && item.shipInfo;
+    if (s && s.shipId) out.push(s);
+  }
+  return out;
+}
+
+function readSnapshotAt(ships) {
+  for (const s of ships) {
+    const t = s && (s.updateTime || s.updatedAt);
+    if (t) return t;
+  }
+  return null;
+}
+
 /**
- * 拉取 yuyuko 完整船池
+ * 拉取 yuyuko 港口船池
  * @param {number} accountId
  * @param {{server?:string, timeout?:number}} [opts]
- * @returns {Promise<{ships:Array, snapshotAt:number|null, source:string}>}
+ * @returns {Promise<{ships:Array, snapshotAt:number|null, source:string, note:string}>}
  */
 async function getYuyukoFleet(accountId, opts) {
   const server = (opts && opts.server) || 'asia';
   const timeout = (opts && opts.timeout) || 8000;
   const qs = `server=${encodeURIComponent(server)}&accountId=${encodeURIComponent(accountId)}`;
+  const errors = [];
 
-  const [basic, detail] = await Promise.allSettled([
-    getJson(`${YUYUKO_BASE}/public/wows/account/ships?${qs}`, timeout),
-    getJson(`${YUYUKO_BASE}/public/wows/account/ship/info/list?${qs}`, timeout),
-  ]);
-
-  const map = new Map();
-  let snapshotAt = null;
-
-  if (basic.status === 'fulfilled' && basic.value && Array.isArray(basic.value.data)) {
-    for (const s of basic.value.data) {
-      if (s && s.shipId) map.set(Number(s.shipId), s);
-      if (!snapshotAt && s && (s.updateTime || s.updatedAt)) snapshotAt = s.updateTime || s.updatedAt;
+  try {
+    const body = await getJson(`${YUYUKO_BASE}/public/wows/account/ships?${qs}`, timeout);
+    const ships = pickPortShips(body);
+    if (ships.length) {
+      return { ships, snapshotAt: readSnapshotAt(ships), source: 'yuyuko', note: '' };
     }
+    errors.push(new Error('港口接口无数据'));
+  } catch (e) {
+    errors.push(e);
   }
 
-  if (detail.status === 'fulfilled') {
-    const list = detail.value && detail.value.data && detail.value.data.shipInfo;
-    if (Array.isArray(list)) {
-      for (const item of list) {
-        const s = item && item.shipInfo;
-        if (s && s.shipId && !map.has(Number(s.shipId))) map.set(Number(s.shipId), s);
-      }
+  try {
+    const body = await getJson(`${YUYUKO_BASE}/public/wows/account/ship/info/list?${qs}`, timeout);
+    const ships = pickListShips(body);
+    if (ships.length) {
+      return {
+        ships,
+        snapshotAt: readSnapshotAt(ships),
+        source: 'yuyuko-list',
+        note: '港口接口暂不可用，已退回战舰列表（可能包含已卖出的船，估值偏高）',
+      };
     }
+    errors.push(new Error('战舰列表无数据'));
+  } catch (e) {
+    errors.push(e);
   }
 
-  if (!map.size) {
-    const reason = basic.status === 'rejected' ? basic.reason : (detail.status === 'rejected' ? detail.reason : null);
-    throw new Error('yuyuko 无数据' + (reason ? '：' + (reason.message || reason) : ''));
-  }
-
-  return {
-    ships: [...map.values()],
-    snapshotAt,
-    source: 'yuyuko',
-  };
+  throw new Error('yuyuko 无数据：' + errors.map((e) => e.message || String(e)).join('；'));
 }
 
 module.exports = { getYuyukoFleet, YUYUKO_BASE };
