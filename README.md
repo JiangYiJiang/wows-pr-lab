@@ -44,13 +44,9 @@ npm start                 # http://127.0.0.1:5173
 
 `application_id` 到 [developers.wargaming.net](https://developers.wargaming.net/) 申请。**只放环境变量，不写进任何文件**，服务端所有请求都由它代签。
 
-港口估值想看到「港内全部舰船」，还要在应用设置里把回调地址加进白名单（Redirect URI）：
+港口估值的授权不需要在门户预注册回调地址。WG 的 OpenID 登录没有 Redirect URI 白名单，也不校验回调域名 —— 登录接口里 `redirect_uri` 传什么，认证结果就回跳到什么。本项目的回调是 `/api/port/callback`，地址由访问域名动态拼出（见 `app/portauth.js`）。
 
-```
-https://pr.wows-tool.top/api/port/callback
-```
-
-本地调试时再补一条 `http://127.0.0.1:5173/api/port/callback`。没配白名单不会报错，但登录后回不来，会停在官网的错误页。
+唯一需要留意的是**应用类型**：`Server` 类型限制请求来源 IP（最多 5 个），部署在 Cloudflare Workers 这类出口 IP 不固定的环境时必须选 `Mobile`（standalone），否则带 `access_token` 的私有方法会被拒。
 
 ### 本地调试 Worker
 

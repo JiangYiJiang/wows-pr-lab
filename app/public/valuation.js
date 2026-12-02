@@ -17,21 +17,28 @@ const SOURCE_LABEL = {
   'official-played': '官方战绩船池 · 仅出击过',
 };
 
-/** 未授权时的引导块：说明为什么少了船，并给出授权入口 */
-function authBlockHtml(a) {
-  const reason = {
-    none: '官方接口只会返回打过仗的船，港里还没出击的新船算不进来。',
-    expired: '授权已过期（官方令牌最长两周），需要重新授权。',
-    token: '授权已失效，需要重新授权。',
-    mismatch: `当前授权的是「${esc(a.nickname || a.accountId)}」，不是正在查询的这个账号。`,
-    api: '这次没能从官方读到港口列表，稍后重试即可。',
-    empty: '官方返回的港口列表是空的。',
-  }[a.reason] || '还没有授权读取港口。';
+/** 授权状态条：只给状态与入口，不写说明性文案 */
+function renderAuth(a) {
+  const bar = $('#authbar');
+  if (!bar) return;
   const to = encodeURIComponent(location.pathname + location.search);
-  return `<div class="vauth">
-    <div class="vauth-t">${reason} 用 WG 账号授权一次，就能读到港内全部舰船。</div>
-    <a class="vauth-b" href="/api/port/login?to=${to}">用 WG 账号授权</a>
-  </div>`;
+  if (a && a.authorized) {
+    const d = a.expiresAt ? new Date(a.expiresAt * 1000) : null;
+    const exp = d ? `${d.getMonth() + 1}-${String(d.getDate()).padStart(2, '0')}` : '';
+    bar.innerHTML = `<span class="aadot on"></span><span>已授权 · ${esc(a.nickname || a.accountId)}${exp ? ' · 至 ' + exp : ''}</span>` +
+      `<a class="aabtn ghost" href="/api/port/logout">退出授权</a>`;
+    return;
+  }
+  const st = a && a.expired ? '授权已过期' : '未授权';
+  bar.innerHTML = `<span class="aadot${a && a.expired ? ' warn' : ''}"></span><span>${st}</span>` +
+    `<a class="aabtn" href="/api/port/login?to=${to}">授权WG账号</a>`;
+}
+
+function loadAuth() {
+  fetch('/api/port/status', { cache: 'no-store' })
+    .then((r) => r.json())
+    .then(renderAuth)
+    .catch(() => {});
 }
 
 let DATA = null;
@@ -54,6 +61,7 @@ input.addEventListener('keydown', (e) => { if (e.key === 'Enter') search(input.v
     history.replaceState(null, '', location.pathname + (rest ? '?' + rest : ''));
   }
   const q = sp.get('q');
+  loadAuth();
   if (q) { input.value = q; search(q); }
 })();
 
@@ -148,9 +156,6 @@ function render(d) {
   const s = d.summary;
   const src = SOURCE_LABEL[d.source] || '官方战绩船池';
   const cover = s.missingCount ? ` · ${s.missingCount} 艘未收录单价` : '';
-  const authHint = d.auth && !d.auth.authorized ? authBlockHtml(d.auth) : '';
-  // 授权块已经把「为什么少船」讲清楚了，再叠一条黄色提示就是重复
-  const note = d.note && !authHint ? `<div class="vnote">${esc(d.note)}</div>` : '';
 
   out.innerHTML = `
   <div class="card">
@@ -166,8 +171,6 @@ function render(d) {
       ${item('research', '研发点', s.research, s.researchDub)}
       ${item('gold', '达布隆', s.gold, s.goldDub)}
     </div>
-    ${note}
-    ${authHint}
   </div>
 
   <div class="card vchartcard">

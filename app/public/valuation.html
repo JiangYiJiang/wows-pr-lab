@@ -26,16 +26,19 @@
   .vitem.research{border-color:rgba(160,140,220,.3)}
   .vitem.gold{border-color:rgba(232,180,85,.35)}
   .vitem.credit{border-color:rgba(120,200,160,.28)}
-  .vnote{font-size:12.5px;color:var(--dim);border:1px solid rgba(232,180,85,.3);border-radius:12px;
-    padding:11px 14px;background:rgba(232,180,85,.07);margin-top:14px}
-  .vauth{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;
-    margin-top:12px;padding:12px 14px;border:1px solid rgba(76,201,240,.28);border-radius:12px;
-    background:rgba(76,201,240,.06)}
-  .vauth-t{font-size:12.5px;color:var(--dim);line-height:1.6;flex:1;min-width:220px}
-  .vauth-b{flex:none;font-size:13px;font-weight:600;text-decoration:none;color:#08131d;
-    background:linear-gradient(180deg,#7fdcff,#4cc9f0);border-radius:10px;padding:9px 16px;
+  /* 授权状态条：只有一个状态和一颗按钮，不放说明文字 */
+  .aabar{display:flex;align-items:center;justify-content:flex-end;gap:9px;
+    margin:-2px 0 16px;min-height:30px;font-size:12.5px;color:var(--dim)}
+  .aabar:empty{display:none}
+  .aadot{width:7px;height:7px;border-radius:50%;background:#6c7a90;flex:none}
+  .aadot.on{background:var(--green);box-shadow:0 0 8px rgba(61,220,151,.85)}
+  .aadot.warn{background:var(--gold);box-shadow:0 0 8px rgba(232,180,85,.7)}
+  .aabtn{flex:none;font-size:12.5px;font-weight:600;text-decoration:none;color:#08131d;
+    background:linear-gradient(180deg,#7fdcff,#4cc9f0);border-radius:9px;padding:7px 14px;
     white-space:nowrap;transition:filter .15s}
-  .vauth-b:hover{filter:brightness(1.1)}
+  .aabtn:hover{filter:brightness(1.1)}
+  .aabtn.ghost{color:var(--dim);background:transparent;border:1px solid var(--line);font-weight:500}
+  .aabtn.ghost:hover{color:var(--txt);border-color:rgba(255,255,255,.22);filter:none}
   .vtools{display:flex;gap:10px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
   .vtools input{flex:1;min-width:200px;background:rgba(255,255,255,.05);border:1px solid var(--line);
     border-radius:10px;padding:9px 13px;color:var(--txt);font-size:13px;outline:none}
@@ -103,6 +106,7 @@
       <input id="q" placeholder="输入游戏昵称" autocomplete="off" spellcheck="false" />
       <button id="go">估值</button>
     </div>
+    <div class="aabar" id="authbar"></div>
   </div>
 
   <div id="out"></div>
