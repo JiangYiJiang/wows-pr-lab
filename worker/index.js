@@ -16,6 +16,7 @@ import valuation from '../app/valuation.js';
 import fleet from '../app/fleet.js';
 import portAuth from '../app/portauth.js';
 import snapshot from '../app/snapshot.js';
+import { handleQQ } from './qq/handler.js';
 
 const { scoreAccount, DIMS, WEIGHTS } = scorer;
 const { buildShipDetail } = shipdetail;
@@ -483,6 +484,11 @@ export default {
     const origin = url.origin;
     const secure = url.protocol === 'https:';
     const tok = portAuth.openToken(portAuth.readCookie(request.headers.get('cookie'), portAuth.COOKIE_NAME));
+
+    /* ---------- QQ 机器人回调 ---------- */
+    if (url.pathname === '/api/qq/webhook') {
+      return handleQQ(request, env, ctx, { origin, queryPlayer, queryValuation, queryPk, queryShip });
+    }
 
     /* ---------- 官方授权：读 private.port ---------- */
     if (url.pathname === '/api/port/login') {

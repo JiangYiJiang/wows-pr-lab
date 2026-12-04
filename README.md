@@ -210,6 +210,41 @@ w = MAXW · √(total / maxTotal)      MAXW = 430px
 
 各自的总值、船数、均价、船池构成照常显示——数据本身是真的，只是不能拿来做加减。
 
+### QQ 机器人 `/api/qq/webhook`
+
+把站内几个查询搬进 QQ 群：@机器人 发一条指令，它就回一段文本结果。走 **QQ 官方机器人平台**（q.qq.com）的 Webhook 模式，挂在同一个 Worker 上，不需要常驻机器，也不会因为协议端被封号。
+
+| 指令 | 作用 | 等价网页 |
+|---|---|---|
+| `/pr 昵称` | 评级 T 分与七维 | `/?q=昵称` |
+| `/估值 昵称` | 港区资产估值 | `/valuation?q=昵称` |
+| `/pk A B` | 两位玩家对比 | `/pk?a=A&b=B` |
+| `/帮助` | 指令列表 | — |
+
+直接 @机器人 喊一个昵称、不带斜杠，默认按 `/pr` 处理；全角斜杠 `／` 与大小写都认。
+
+#### 实现要点
+
+- **先 ACK 再干活**：平台要求 5 秒内响应，而估值接口本身就要 5 秒以上。因此收到事件立刻回 `{"op":12}`，真正的查询与发消息塞进 `ctx.waitUntil()`。
+- **回调校验**：配置回调地址时平台发 `op=13`，需要回 `{plain_token, signature}`，其中 `signature = Ed25519(event_ts + plain_token)`。
+- **消息验签**：每个事件带 `X-Signature-Ed25519` 与 `X-Signature-Timestamp`，签名体是 `timestamp + 原始 body`；密钥由 Bot Secret 按字节重复到 32 字节作种子派生（WebCrypto 做不了这步，所以用 vendoring 进来的 `@noble/ed25519`，见 `worker/qq/vendor/`）。
+- **被动回复有额度**：同一条 `msg_id` 只能回 5 次、60 分钟内有效；消息含 URL 会被平台拒（`40054010`），此时去掉「网页：…」那行用 `msg_seq=2` 重发一次。
+- 代码都放在 `worker/qq/`：`sign.js`（seed 派生、验签、回调签名）、`api.js`（取 token 与发群/单聊消息，token 进程内缓存）、`format.js`（纯文本排版，单条 ≤800 字符）、`handler.js`（分发与降级）。
+
+#### 首次接入
+
+1. 在 q.qq.com 建一个机器人，拿到 `AppID` 与 `AppSecret`；
+2. 写入两把密钥并重新部署：
+   ```bash
+   npx wrangler secret put QQ_APP_ID
+   npx wrangler secret put QQ_CLIENT_SECRET
+   npx wrangler deploy
+   ```
+3. 在平台「开发设置 → 回调地址」填 `https://pr.wows-tool.top/api/qq/webhook`，勾选群聊与单聊的 `@` 消息事件；
+4. 把机器人拉进沙箱群，@它 发 `/帮助` 试一下。
+
+本地不连 QQ 也能验证逻辑：`node tools/qq-selftest.mjs`（打桩 fetch，覆盖验签、回调校验、四条指令的排版与 URL 重发，共 34 项断言）。
+
 ### 接口一览
 
 | 接口 | 返回 | 缓存 |
