@@ -107,20 +107,28 @@ async function ensureMeta(ids, env) {
   }
 }
 
-/** 按昵称解析（exact 优先，其次 startswith）；非 ASCII 昵称 WG 搜不了，直接跳过 */
-async function resolveName(q, env, origin) {
+/**
+ * 按昵称解析（exact 优先，其次 startswith）；非 ASCII 昵称 WG 搜不了，直接跳过
+ * @param {boolean} exactOnly 只接受完全同名（纯数字输入用，避免把 account_id 误配成同号昵称）
+ */
+async function resolveName(q, env, origin, exactOnly) {
   if (!/^[\x21-\x7E]+$/.test(q)) return null;
-  const key = `name:${q.toLowerCase()}`;
+  const key = `name:${q.toLowerCase()}${exactOnly ? '|x' : ''}`;
   const cached = await cacheGet(origin, key);
   if (cached !== null) return cached === false ? null : cached;
 
   let found = null;
-  for (const type of ['exact', 'startswith']) {
+  for (const type of exactOnly ? ['exact'] : ['exact', 'startswith']) {
     const list = await api('account/list', { search: q, type, limit: 20 }, env);
     if (list && list.length) {
       const exact = list.find((x) => x.nickname.toLowerCase() === q.toLowerCase());
+      if (exactOnly && !exact) break;
       const pick = exact || list[0];
-      found = { id: pick.account_id, candidates: list.length > 1 ? list.map((x) => x.nickname) : undefined };
+      found = {
+        id: pick.account_id,
+        name: pick.nickname,
+        candidates: list.length > 1 ? list.map((x) => x.nickname) : undefined,
+      };
       break;
     }
   }
@@ -128,11 +136,15 @@ async function resolveName(q, env, origin) {
   return found;
 }
 
-/** 纯数字优先当 account_id；其余按昵称（WoWS 昵称全局唯一） */
+/**
+ * 解析账号：昵称优先，纯数字兜底当 account_id
+ * 纯数字昵称（如 "1234567890"）必须先做完全同名匹配，否则会被误当成 ID 而查不到人
+ */
 async function resolveAccount(q, env, origin) {
-  if (/^\d{5,}$/.test(q)) return { id: Number(q), numeric: true };
-  const byName = await resolveName(q, env, origin);
+  const numeric = /^\d{5,}$/.test(q);
+  const byName = await resolveName(q, env, origin, numeric);
   if (byName) return byName;
+  if (numeric) return { id: Number(q), name: null, numeric: true };
   return null;
 }
 
@@ -426,7 +438,8 @@ async function queryValuation(q, env, ip, origin, tok, shareOn) {
 
   const result = computeFleet(shipIds, valuationData.ships);
 
-  let playerName = /^\d{5,}$/.test(q) ? null : q;
+  // 优先用解析出的真实昵称（纯数字昵称也拿得到），拿不到再去问 account/info
+  let playerName = found.name || null;
   if (!playerName) {
     const info = (await api('account/info', { account_id: found.id }, env))[found.id];
     if (info) playerName = info.nickname;

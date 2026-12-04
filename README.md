@@ -230,7 +230,7 @@ w = MAXW · √(total / maxTotal)      MAXW = 430px
 | `GET /api/port/share?on=1\|0` | 同意或撤回港口船池共享，撤回会真的删 KV |
 | `GET /api/port/logout` | 清 Cookie，连快照一起删 |
 
-`q` 可以是昵称或 account_id。**纯数字一律优先当 account_id**，否则可能被 `account/list` 模糊匹配成别人的昵称；非 ASCII 昵称（国服常见）会跳过昵称搜索，因为 WG 的 `account/list` 会直接报 `INVALID_SEARCH`。`/api/player` 与 `/api/pk` 额外支持 `&w=<JSON>` 传自定义权重（每舰种 7 维合计须为 100），前端入口已下线，接口保留。
+`q` 可以是昵称或 account_id。**解析顺序：昵称优先**——纯数字输入也先做一次「完全同名」昵称匹配（`account/list?type=exact`），命中就按昵称走，没命中才当 account_id；否则昵称恰好是纯数字的玩家会被误判成同号 ID 而查不到人。非纯数字输入按 `account/list` 的 exact → startswith 依次匹配。非 ASCII 昵称（国服常见）会跳过昵称搜索，因为 WG 的 `account/list` 会直接报 `INVALID_SEARCH`。`/api/player` 与 `/api/pk` 额外支持 `&w=<JSON>` 传自定义权重（每舰种 7 维合计须为 100），前端入口已下线，接口保留。
 
 服务端限流：每 IP 每分钟 60 次真实查询，超出返回 429。
 

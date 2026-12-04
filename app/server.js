@@ -99,20 +99,45 @@ async function ensureMeta(ids) {
   if (missing.length) fs.writeFile(shipMetaPath, JSON.stringify(shipMeta), () => {});
 }
 
+/**
+ * 把用户输入解析成 account_id。
+ *
+ * 顺序：昵称优先，纯数字兜底当 ID。
+ *   纯数字输入有个坑 —— 昵称本身可能就是纯数字（如 "1234567890"），
+ *   若先按 account_id 解析，就会去查一个「碰巧同号」的账号、或者直接查不到人。
+ *   所以纯数字也先做一次「完全同名」昵称匹配，命中了按昵称走，没命中才当 account_id。
+ */
 async function lookup(q) {
-  // 纯数字优先当 account_id：否则可能被 account/list 模糊匹配成别人的昵称
-  if (/^\d{5,}$/.test(q)) return { id: Number(q), name: null };
-  // 昵称优先：WoWS 昵称全局唯一，玩家通常也只知道昵称
+  const numeric = /^\d{5,}$/.test(q);
   // 非 ASCII 昵称（国服常见）WG 的 account/list 会直接报 INVALID_SEARCH，先跳过这步
   if (/^[\x21-\x7E]+$/.test(q)) {
-    for (const type of ['exact', 'startswith']) {
-      const list = await api('account/list', { search: q, type, limit: 20 });
-      if (list && list.length) {
-        const exact = list.find((x) => x.nickname.toLowerCase() === q.toLowerCase());
-        return { id: (exact || list[0]).account_id, name: (exact || list[0]).nickname, candidates: list.length > 1 ? list.map((x) => x.nickname) : undefined };
+    if (numeric) {
+      // 纯数字只认完全同名的昵称：不做 startswith 兜底，避免把 ID 误配成别的玩家
+      let exact = null;
+      try {
+        const list = await api('account/list', { search: q, type: 'exact', limit: 20 });
+        exact = list && list.find((x) => x.nickname === q);
+      } catch (e) { exact = null; }
+      if (exact) return { id: exact.account_id, name: exact.nickname, by: 'nickname' };
+    } else {
+      // 昵称优先：WoWS 昵称全局唯一，玩家通常也只知道昵称
+      for (const type of ['exact', 'startswith']) {
+        const list = await api('account/list', { search: q, type, limit: 20 });
+        if (list && list.length) {
+          const exact = list.find((x) => x.nickname.toLowerCase() === q.toLowerCase());
+          const pick = exact || list[0];
+          return {
+            id: pick.account_id,
+            name: pick.nickname,
+            candidates: list.length > 1 ? list.map((x) => x.nickname) : undefined,
+            by: 'nickname',
+          };
+        }
       }
     }
   }
+  // 纯数字兜底当 account_id（真正的 ID 查询走这里）
+  if (numeric) return { id: Number(q), name: null, by: 'id' };
   return null;
 }
 
