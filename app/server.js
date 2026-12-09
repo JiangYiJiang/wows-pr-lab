@@ -15,6 +15,20 @@ const { computeFleet } = require('./valuation');
 const { getPortShipIds, isTokenError } = require('./fleet');
 const portAuth = require('./portauth');
 const snapshot = require('./snapshot');
+const { playerCardSvg, renderPng: renderCardPng } = require('./card');
+
+/** 卡片渲染：结果按玩家名缓存 5 分钟，避免群里刷屏时反复渲染 */
+const cardCache = new Map();
+async function renderPlayerCardPng(payload, origin) {
+  const key = String((payload.player && payload.player.name) || '') + '|' + (payload.score ? Math.round(payload.score.T) : 0);
+  const hit = cardCache.get(key);
+  if (hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.png;
+  const svg = playerCardSvg(payload, { origin });
+  const png = await renderCardPng(svg);
+  cardCache.set(key, { png, at: Date.now() });
+  if (cardCache.size > 60) cardCache.delete(cardCache.keys().next().value);
+  return png;
+}
 
 const PORT = Number(process.env.PORT || 5173);
 // Render 等托管平台要求监听 0.0.0.0；本地仍然可以从 http://127.0.0.1 访问
@@ -625,6 +639,7 @@ const server = http.createServer(async (req, res) => {
         queryShip: (q, sid, weights) => queryShip(q, sid, weights, 'onebot'),
         queryPk: (qa, qb, weights) => queryPk(qa, qb, weights, 'onebot'),
         queryValuation: (q) => queryValuation(q, 'onebot'),
+        renderCard: (payload, origin) => renderPlayerCardPng(payload, origin || url.origin),
       };
       handleOneBot(event, envShim, deps)
         .then((r) => { if (r && r.skipped && r.skipped !== 'not-for-me') console.log('[onebot] skipped:', r.skipped); })
@@ -662,6 +677,27 @@ const server = http.createServer(async (req, res) => {
       const outHeaders = {};
       out.headers.forEach((v, k) => { outHeaders[k] = v; });
       res.writeHead(out.status, outHeaders).end(await out.text());
+      return;
+    }
+    if (url.pathname === '/card/player' || url.pathname === '/card/player.png') {
+      if (!APP_ID) { res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify({ ok: false, error: '服务端未配置 WG_APP_ID' })); return; }
+      const ip = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').toString().split(',')[0].trim();
+      const q = (url.searchParams.get('q') || '').trim();
+      if (!q) { res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify({ ok: false, error: '缺少 q 参数' })); return; }
+      const payload = await queryPlayer(q, parseWeights(null), ip);
+      if (!payload || !payload.ok) {
+        res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: (payload && payload.error) || '查询失败' }));
+        return;
+      }
+      try {
+        const png = await renderPlayerCardPng(payload, url.origin);
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=300' });
+        res.end(png);
+      } catch (e) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: '卡片渲染失败：' + ((e && e.message) || e) }));
+      }
       return;
     }
     if (url.pathname === '/api/player') {

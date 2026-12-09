@@ -1,19 +1,22 @@
-﻿{
-    "name":  "wows-pr-lab",
-    "version":  "0.1.0",
-    "private":  true,
-    "description":  "WoWS PR calculator",
-    "main":  "app/server.js",
-    "scripts":  {
-                    "start":  "node app/server.js",
-                    "dev":  "node app/server.js",
-                    "deploy":  "wrangler deploy",
-                    "dev:worker":  "wrangler dev"
-                },
-    "engines":  {
-                    "node":  "\u003e=18"
-                },
-    "devDependencies":  {
-                            "wrangler":  "^4.152.0"
-                        }
+{
+    "name": "wows-pr-lab",
+    "version": "0.1.0",
+    "private": true,
+    "description": "WoWS PR calculator",
+    "main": "app/server.js",
+    "scripts": {
+        "start": "node app/server.js",
+        "dev": "node app/server.js",
+        "deploy": "wrangler deploy",
+        "dev:worker": "wrangler dev"
+    },
+    "engines": {
+        "node": ">=18"
+    },
+    "devDependencies": {
+        "wrangler": "^4.152.0"
+    },
+    "dependencies": {
+        "sharp": "^0.35.6"
+    }
 }

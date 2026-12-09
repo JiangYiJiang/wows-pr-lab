@@ -263,6 +263,9 @@ w = MAXW · √(total / maxTotal)      MAXW = 430px
 | `GET /api/pk?a=&b=` | 两人 L1 总账 + L2 同船对决 | 5 分钟 |
 | `GET /api/valuation?q=` | 分项汇总、逐船明细、汇率、单价库版本 | 10 分钟 |
 | `GET /api/meta` | 权重、校准参数、样本规模 | — |
+| `GET /card/player?q=` | 战绩卡片 PNG（760×~890，服务端 SVG + sharp 渲染） | 5 分钟 |
+
+`/card/player` 是给机器人用的图：同一份 `/api/player` 数据画成深色卡片（总分/评级/七维对比小条/主力舰船）。它需要 `sharp`（已在 `dependencies`）和系统 CJK 字体（`fonts-noto-cjk`）；两者缺失时机器人会自动降级回纯文本。
 
 机器人入口（只在本机/服务器跑 `app/server.js` 时可用，Worker 上只有官方 webhook）：
 

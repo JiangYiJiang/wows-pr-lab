@@ -46,10 +46,16 @@ NapCat 和本站服务在同一台机器上，消息上报走 `127.0.0.1` / Dock
 
 ```bash
 sudo apt update && sudo apt install -y curl git
+# 中文字体：机器人回复的战绩图是服务端用 librsvg 画出来的，
+# 没有 CJK 字体的话中文会变成方块
+sudo apt install -y fontconfig fonts-noto-cjk
 # Docker
 curl -fsSL https://get.docker.com | sudo sh
 sudo usermod -aG docker $USER && newgrp docker
 ```
+
+> 用 `fc-list :lang=zh | head` 确认字体已注册（至少要有 Noto Sans CJK）。
+> `sharp` 在 x64/arm64 上都有预编译包，`npm install` 一般不需要额外编译工具。
 
 ## 2. 部署本站服务
 

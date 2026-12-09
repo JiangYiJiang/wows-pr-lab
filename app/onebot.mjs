@@ -66,14 +66,14 @@ export async function handleOneBot(event, env, deps) {
   lastAt.set(ck, now);
 
   const origin = String(env.ONEBOT_SITE_ORIGIN || env.QQ_SITE_ORIGIN || '').replace(/\/+$/, '');
-  let reply;
+  let out;
   try {
-    reply = await run(text, env, deps, origin);
+    out = await run(text, env, deps, origin);
   } catch (e) {
-    reply = errorText({ error: (e && e.message) || '内部错误' });
+    out = { text: errorText({ error: (e && e.message) || '内部错误' }) };
   }
 
-  await send(isGroup, target, reply, env);
+  await send(isGroup, target, out, env);
   return { replied: true };
 }
 
@@ -88,33 +88,52 @@ async function run(text, env, deps, origin) {
 
   const { cmd, rest } = parse(body);
 
-  if (!cmd || cmd === 'help') return helpText(origin);
+  if (!cmd || cmd === 'help') return { text: helpText(origin) };
 
   if (cmd === 'player') {
-    if (!rest) return '用法：/pr 昵称（也可以 @我 直接喊昵称）';
-    return playerText(await deps.queryPlayer(rest, null), origin);
+    if (!rest) return { text: '用法：/pr 昵称（也可以 @我 直接喊昵称）' };
+    const payload = await deps.queryPlayer(rest, null);
+    const text = playerText(payload, origin);
+    // 有渲染器就发图片，失败/没装就退回文字
+    if (payload && payload.ok && deps.renderCard) {
+      try {
+        const png = await deps.renderCard(payload, origin);
+        if (png && png.length) return { text, image: png };
+      } catch (e) {
+        console.error('[onebot] render card failed:', e && e.message);
+      }
+    }
+    return { text };
   }
 
   if (cmd === 'valuation') {
-    if (!rest) return '用法：/估值 昵称';
-    return valuationText(await deps.queryValuation(rest), origin);
+    if (!rest) return { text: '用法：/估值 昵称' };
+    return { text: valuationText(await deps.queryValuation(rest), origin) };
   }
 
   if (cmd === 'pk') {
     const parts = splitPair(rest);
-    if (parts.length < 2) return '用法：/pk 玩家A 玩家B';
-    return pkText(await deps.queryPk(parts[0], parts[1], null), parts[0], parts[1], origin);
+    if (parts.length < 2) return { text: '用法：/pk 玩家A 玩家B' };
+    return { text: pkText(await deps.queryPk(parts[0], parts[1], null), parts[0], parts[1], origin) };
   }
 
-  return helpHint(origin);
+  return { text: helpHint(origin) };
 }
 
-async function send(isGroup, target, text, env) {
+async function send(isGroup, target, out, env) {
   const api = String(env.ONEBOT_API_BASE || DEFAULT_API).replace(/\/+$/, '');
   const action = isGroup ? 'send_group_msg' : 'send_private_msg';
+
+  let message;
+  if (out && out.image && out.image.length) {
+    message = [{ type: 'image', data: { file: 'base64://' + Buffer.from(out.image).toString('base64') } }];
+  } else {
+    message = [{ type: 'text', data: { text: clip((out && out.text) || '') } }];
+  }
+
   const payload = isGroup
-    ? { group_id: target, message: [{ type: 'text', data: { text: clip(text) } }] }
-    : { user_id: target, message: [{ type: 'text', data: { text: clip(text) } }] };
+    ? { group_id: target, message }
+    : { user_id: target, message };
 
   const headers = { 'content-type': 'application/json' };
   if (env.ONEBOT_TOKEN) headers.authorization = `Bearer ${env.ONEBOT_TOKEN}`;
@@ -124,11 +143,18 @@ async function send(isGroup, target, text, env) {
     const data = await r.json().catch(() => null);
     if (!r.ok || (data && data.retcode && data.retcode !== 0)) {
       console.error('[onebot] send failed:', r.status, data && data.retcode, JSON.stringify(data).slice(0, 200));
+      // 图片发不出去时退回文字，别让用户什么都没有
+      if (message[0] && message[0].type === 'image' && out.text) {
+        return send(isGroup, target, { text: out.text }, env);
+      }
       return false;
     }
     return true;
   } catch (e) {
     console.error('[onebot] send error:', e && e.message);
+    if (message[0] && message[0].type === 'image' && out.text) {
+      return send(isGroup, target, { text: out.text }, env);
+    }
     return false;
   }
 }
