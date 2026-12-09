@@ -3,19 +3,22 @@
  * 战绩卡片渲染：SVG -> PNG（sharp/librsvg，不需要 Chromium）
  *
  * 为什么不用 puppeteer：服务器只有 4G，NapCat 已经吃掉 ~2G，
- * 再跑一个 Chromium 容易 OOM；librsvg 渲染 720px 卡片只要几十毫秒、几十 MB。
+ * 再跑一个 Chromium 容易 OOM；librsvg 渲染 900px 卡片只要几十毫秒、几十 MB。
  *
- * 代价：没有浏览器排版能力，所以布局全部是手写坐标，字体依赖系统里装了中文字体
+ * 代价：没有浏览器排版能力，布局全部手写坐标，字体依赖系统里装中文字体
  * （Ubuntu: sudo apt install -y fonts-noto-cjk）。
  */
 
-const W = 760;
+const { scoreOf } = require('./scorer');
+
+const W = 900;
 
 const C = {
   bg1: '#0a0f1a',
   bg2: '#0d1526',
   card: 'rgba(255,255,255,0.035)',
   line: 'rgba(255,255,255,0.09)',
+  line2: 'rgba(255,255,255,0.055)',
   text: '#e8eef7',
   dim: '#8b9bb4',
   dim2: '#67788f',
@@ -23,9 +26,17 @@ const C = {
   violet: '#8b7cf6',
   gold: '#e8b455',
   pink: '#ff7ab8',
-  good: '#4cc9f0',
   bad: '#ff7a59',
 };
+
+const CLASS_ZH = {
+  AirCarrier: '空母', Battleship: '战列', Cruiser: '巡洋', Destroyer: '驱逐', Submarine: '潜艇',
+};
+const CLASS_EN = {
+  AirCarrier: 'CV', Battleship: 'BB', Cruiser: 'CA', Destroyer: 'DD', Submarine: 'SS',
+};
+const CLASS_ORDER = ['AirCarrier', 'Battleship', 'Cruiser', 'Destroyer', 'Submarine'];
+const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];
 
 function esc(s) {
   return String(s == null ? '' : s)
@@ -35,142 +46,301 @@ function esc(s) {
     .replace(/"/g, '&quot;');
 }
 
-/** 按字符数截断（CJK 一个字符约 1em，英文窄一些，粗略够用） */
 function cut(s, n) {
   const t = String(s == null ? '' : s);
   return t.length <= n ? t : t.slice(0, n - 1) + '…';
 }
 
-function tier(ship) {
-  const r = Number((ship && (ship.T != null ? ship.T : ship.tShip)) || 0);
-  if (r >= 2500) return { zh: '顶尖', color: '#ff7ab8' };
-  if (r >= 2000) return { zh: '优秀', color: '#a78bfa' };
-  if (r >= 1500) return { zh: '良好', color: '#4cc9f0' };
-  if (r >= 1000) return { zh: '平均', color: '#38bdf8' };
-  if (r >= 500) return { zh: '偏低', color: '#fbbf24' };
-  return { zh: '待提升', color: '#ff7a59' };
+function num(v, d = 0) {
+  const n = Number(v || 0);
+  return n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
 }
 
-function dimBars(dims, y0) {
-  const rows = [];
-  const DIMS = [
-    ['wr', '胜率'], ['dmg', '伤害'], ['frags', '击杀'], ['scout', '侦察'],
-    ['cap', '占点'], ['pot', '抗伤'], ['surv', '存活'],
-  ];
-  const bx = 150, bw = 420, cx = bx + bw / 2;
-  const step = 38;
-  DIMS.forEach(([k, label], i) => {
-    const raw = dims[k];
-    const z0 = typeof raw === 'number' ? raw : Number(raw && raw.z) || 0;
-    const z = Math.max(-1.6, Math.min(1.6, z0));
-    const half = (bw / 2) * (Math.abs(z) / 1.6);
-    const x = z >= 0 ? cx : cx - half;
-    const color = z >= 0 ? C.cyan : C.bad;
-    const y = y0 + i * step;
-    rows.push(`<text x="40" y="${y + 5}" fill="${C.dim}" font-size="15">${label}</text>`);
-    rows.push(`<rect x="${bx}" y="${y - 6}" width="${bw}" height="12" rx="6" fill="rgba(255,255,255,0.05)"/>`);
-    rows.push(`<rect x="${bx + bw / 2 - 0.5}" y="${y - 9}" width="1" height="18" fill="rgba(255,255,255,0.18)"/>`);
-    if (half > 0.5) {
-      rows.push(`<rect x="${x.toFixed(1)}" y="${y - 6}" width="${half.toFixed(1)}" height="12" rx="6" fill="${color}" opacity="0.85"/>`);
+const TIERS = [
+  { min: 2500, zh: '顶尖', color: '#ff7ab8' },
+  { min: 2000, zh: '优秀', color: '#a78bfa' },
+  { min: 1500, zh: '良好', color: '#4cc9f0' },
+  { min: 1000, zh: '平均', color: '#38bdf8' },
+  { min: 500, zh: '偏低', color: '#fbbf24' },
+  { min: 0, zh: '待提升', color: '#ff7a59' },
+];
+
+function tierOf(T) {
+  const v = Number(T || 0);
+  return TIERS.find((t) => v >= t.min) || TIERS[TIERS.length - 1];
+}
+
+/** 距离下一评级：返回 {text, next} */
+function nextTier(T) {
+  const v = Number(T || 0);
+  const up = [500, 1000, 1500, 2000, 2500].find((x) => x > v);
+  if (!up) return { text: '已达最高评级', gap: 0 };
+  return { text: `距离下一评级 +${Math.round(up - v)}`, gap: up - v };
+}
+
+function fmtDate(unix) {
+  if (!unix) return '—';
+  const d = new Date(unix * 1000);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/** 段标题：左侧竖条 + 文本（对齐参考卡的「总体数据」样式） */
+function sectionTitle(x, y, text) {
+  return `<rect x="${x}" y="${y - 13}" width="3" height="16" rx="1.5" fill="${C.cyan}"/>` +
+    `<text x="${x + 12}" y="${y}" fill="${C.text}" font-size="16" font-weight="700" letter-spacing="1">${esc(text)}</text>`;
+}
+
+const COLS = [
+  { key: 'battles', label: '场数', x: 268, align: 'end' },
+  { key: 'T', label: '评分(PR)', x: 402, align: 'end' },
+  { key: 'winrate', label: '胜率', x: 528, align: 'end' },
+  { key: 'avgDamage', label: '伤害', x: 668, align: 'end' },
+  { key: 'avgFrags', label: '击杀', x: 780, align: 'end' },
+  { key: 'avgXp', label: '经验', x: W - 44, align: 'end' },
+];
+
+function tableHead(y) {
+  const out = [];
+  out.push(`<text x="44" y="${y}" fill="${C.dim2}" font-size="12.5">名称</text>`);
+  for (const c of COLS) {
+    out.push(`<text x="${c.x}" y="${y}" fill="${C.dim2}" font-size="12.5" text-anchor="end">${c.label}</text>`);
+  }
+  out.push(`<line x1="44" y1="${y + 10}" x2="${W - 44}" y2="${y + 10}" stroke="${C.line}"/>`);
+  return out.join('');
+}
+
+function tableRow(y, name, en, row, idx) {
+  const t = row.T == null ? null : tierOf(row.T);
+  const out = [];
+  if (idx % 2 === 1) {
+    out.push(`<rect x="36" y="${y - 18}" width="${W - 72}" height="30" rx="6" fill="rgba(255,255,255,0.022)"/>`);
+  }
+  out.push(`<text x="44" y="${y}" fill="${C.text}" font-size="15">${esc(name)}</text>`);
+  if (en) out.push(`<text x="${44 + name.length * 15 + 8}" y="${y}" fill="${C.dim2}" font-size="11.5">${esc(en)}</text>`);
+
+  out.push(`<text x="${COLS[0].x}" y="${y}" fill="${C.text}" font-size="14.5" text-anchor="end">${num(row.battles)}</text>`);
+  if (t) {
+    out.push(`<text x="${COLS[1].x}" y="${y}" fill="${t.color}" font-size="14.5" font-weight="700" text-anchor="end">${Math.round(row.T)}</text>`);
+  } else {
+    out.push(`<text x="${COLS[1].x}" y="${y}" fill="${C.dim2}" font-size="14.5" text-anchor="end">—</text>`);
+  }
+  const wrColor = row.winrate >= 50 ? C.text : C.bad;
+  out.push(`<text x="${COLS[2].x}" y="${y}" fill="${wrColor}" font-size="14.5" text-anchor="end">${Number(row.winrate || 0).toFixed(2)}%</text>`);
+  out.push(`<text x="${COLS[3].x}" y="${y}" fill="${C.text}" font-size="14.5" text-anchor="end">${num(Math.round(row.avgDamage || 0))}</text>`);
+  out.push(`<text x="${COLS[4].x}" y="${y}" fill="${C.text}" font-size="14.5" text-anchor="end">${Number(row.avgFrags || 0).toFixed(2)}</text>`);
+  out.push(`<text x="${COLS[5].x}" y="${y}" fill="${C.text}" font-size="14.5" text-anchor="end">${num(Math.round(row.avgXp || 0))}</text>`);
+  return out.join('');
+}
+
+/** 等级聚合：把每艘船的原始数据按等级合并 */
+function byTier(ships) {
+  const agg = {};
+  for (const s of ships || []) {
+    const k = Number(s.tier || 0);
+    if (!k) continue;
+    const a = agg[k] || (agg[k] = { tier: k, battles: 0, wins: 0, dmg: 0, frags: 0, xp: 0, zs: 0 });
+    a.battles += Number(s.battles || 0);
+    a.wins += Number(s.wins || 0);
+    a.dmg += Number(s.dmg || 0);
+    a.frags += Number(s.frags || 0);
+    a.xp += Number(s.xp || 0);
+    a.zs += Number(s.zs || 0) * Number(s.battles || 0);
+  }
+  return Object.values(agg)
+    .filter((a) => a.battles > 0)
+    .map((a) => ({
+      tier: a.tier,
+      battles: a.battles,
+      T: a.battles ? Math.max(0, Math.min(3000, scoreOf(a.zs / a.battles))) : null,
+      winrate: (a.wins / a.battles) * 100,
+      avgDamage: a.dmg / a.battles,
+      avgFrags: a.frags / a.battles,
+      avgXp: a.xp / a.battles,
+    }))
+    .sort((a, b) => a.tier - b.tier);
+}
+
+/** 分数分布曲线（经验人群分布），标出玩家位置 */
+function distChart(dist, T, x0, y0, w, h) {
+  const ts = dist && dist.t;
+  const fs = dist && dist.f;
+  if (!Array.isArray(ts) || !Array.isArray(fs) || ts.length < 2) return { svg: '', height: 0 };
+
+  const maxF = Math.max(...fs) || 1;
+  const X = (v) => x0 + (Math.max(0, Math.min(3000, v)) / 3000) * w;
+  const Y = (v) => y0 + h - (v / maxF) * h * 0.9;
+  const base = y0 + h;
+
+  let line = `M ${X(ts[0]).toFixed(1)} ${Y(fs[0]).toFixed(1)}`;
+  for (let i = 1; i < ts.length; i++) line += ` L ${X(ts[i]).toFixed(1)} ${Y(fs[i]).toFixed(1)}`;
+  const area = `${line} L ${X(ts[ts.length - 1]).toFixed(1)} ${base} L ${X(ts[0]).toFixed(1)} ${base} Z`;
+
+  // 玩家位置在曲线上的高度
+  let fy = fs[fs.length - 1];
+  for (let i = 1; i < ts.length; i++) {
+    if (ts[i] >= T) {
+      const span = ts[i] - ts[i - 1] || 1;
+      fy = fs[i - 1] + (fs[i] - fs[i - 1]) * ((T - ts[i - 1]) / span);
+      break;
     }
-    rows.push(`<text x="${bx + bw + 16}" y="${y + 5}" fill="${color}" font-size="14" font-weight="700">${z >= 0 ? '+' : ''}${z.toFixed(2)}</text>`);
-  });
-  return { svg: rows.join(''), height: DIMS.length * step };
-}
+  }
+  const px = X(T);
+  const py = Y(fy);
 
-function shipRows(ships, y0, n) {
-  const rows = [];
-  const list = (ships || []).slice(0, n);
-  list.forEach((s, i) => {
-    const y = y0 + i * 34;
-    const t = tier(s);
-    rows.push(`<text x="40" y="${y}" fill="${C.dim2}" font-size="13">${esc(s.tier || '')}</text>`);
-    rows.push(`<text x="76" y="${y}" fill="${C.text}" font-size="15">${esc(cut(s.name, 12))}</text>`);
-    rows.push(`<text x="330" y="${y}" fill="${C.dim}" font-size="14">${Number(s.battles || 0).toLocaleString()} 场</text>`);
-    rows.push(`<text x="${W - 150}" y="${y}" fill="${C.dim}" font-size="14" text-anchor="end">C ${Number(s.C || 0).toFixed(2)}</text>`);
-    rows.push(`<text x="${W - 40}" y="${y}" fill="${t.color}" font-size="15" font-weight="700" text-anchor="end">${Math.round(s.tShip || 0)}</text>`);
-  });
-  return { svg: rows.join(''), height: list.length * 34 };
+  const out = [];
+  out.push(`<defs><clipPath id="tail"><rect x="${px.toFixed(1)}" y="${y0 - 6}" width="${Math.max(0, x0 + w - px).toFixed(1)}" height="${h + 12}"/></clipPath></defs>`);
+  // 网格
+  for (let v = 0; v <= 3000; v += 500) {
+    out.push(`<line x1="${X(v).toFixed(1)}" y1="${base}" x2="${X(v).toFixed(1)}" y2="${base + 5}" stroke="${C.line}"/>`);
+    out.push(`<text x="${X(v).toFixed(1)}" y="${base + 21}" fill="${C.dim2}" font-size="11.5" text-anchor="middle">${v}</text>`);
+  }
+  out.push(`<line x1="${x0}" y1="${base}" x2="${x0 + w}" y2="${base}" stroke="${C.line}"/>`);
+  // 中位线
+  out.push(`<line x1="${X(1500).toFixed(1)}" y1="${y0 - 2}" x2="${X(1500).toFixed(1)}" y2="${base}" stroke="rgba(255,255,255,0.16)" stroke-dasharray="3 4"/>`);
+  out.push(`<text x="${X(1500).toFixed(1)}" y="${y0 - 10}" fill="${C.dim2}" font-size="11.5" text-anchor="middle">1500 中位</text>`);
+  out.push(`<text x="${x0}" y="${y0 - 10}" fill="${C.dim2}" font-size="11.5">玩家人数</text>`);
+
+  out.push(`<path d="${area}" fill="rgba(76,201,240,0.10)"/>`);
+  out.push(`<path d="${area}" fill="rgba(76,201,240,0.26)" clip-path="url(#tail)"/>`);
+  out.push(`<path d="${line}" fill="none" stroke="${C.cyan}" stroke-width="2.2" stroke-linejoin="round"/>`);
+
+  // 玩家标记：竖线 + 曲线上的点 + 跟着点走的标签（避免和中位标签打架）
+  out.push(`<line x1="${px.toFixed(1)}" y1="${py.toFixed(1)}" x2="${px.toFixed(1)}" y2="${base}" stroke="${C.gold}" stroke-width="1.6"/>`);
+  out.push(`<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="4.5" fill="${C.gold}"/>`);
+  const badgeY = Math.max(y0 + 16, Math.min(base - 44, py - 38));
+  out.push(`<line x1="${px.toFixed(1)}" y1="${(badgeY + 21).toFixed(1)}" x2="${px.toFixed(1)}" y2="${(py - 6).toFixed(1)}" stroke="rgba(232,180,85,0.55)" stroke-width="1.2"/>`);
+  out.push(`<rect x="${(px - 34).toFixed(1)}" y="${badgeY.toFixed(1)}" width="68" height="21" rx="10.5" fill="#101a2b" stroke="rgba(232,180,85,0.55)"/>`);
+  out.push(`<text x="${px.toFixed(1)}" y="${(badgeY + 15).toFixed(1)}" fill="${C.gold}" font-size="12.5" font-weight="700" text-anchor="middle">你 ${Math.round(T)}</text>`);
+
+  return { svg: out.join(''), height: h + 30 };
 }
 
 /**
  * @param {object} p  /api/player 返回的 payload
- * @param {object} opt { origin, title }
+ * @param {object} opt { origin, dist }
  * @returns {string} SVG
  */
 function playerCardSvg(p, opt = {}) {
   const s = p.score || {};
-  const info = p.player || p.account || {};
+  const info = p.player || {};
   const pvp = info.pvp || {};
-  const name = info.name || info.nickname || p.nickname || '未知玩家';
+  const name = info.name || info.nickname || '未知玩家';
   const T = Math.round(s.T || 0);
   const pct = Number(s.percentile || 0);
-  const t = tier({ T });
-  const battles = Number(s.battles || 0);
+  const t = tierOf(T);
+  const nt = nextTier(T);
+  const battles = Number(pvp.battles || s.battles || 0);
   const ships = Number(s.shipsCount || 0);
-  const wr = Number(pvp.winrate || 0);
-  const avgDmg = Number(pvp.avgDamage || 0);
-  const avgFrags = Number(pvp.avgFrags || 0);
+  const totalBattles = Number(info.battles || 0);
 
-  const dims = dimBars(s.dims || {}, 0);
-  const topShips = shipRows(s.ships || [], 0, 4);
-
-  const padX = 40;
   const body = [];
+  const padX = 44;
 
   // ── 顶部品牌 ──────────────────────────────────────────────
-  const brandY = 58;
-  body.push(`<text x="${padX}" y="${brandY}" fill="${C.cyan}" font-size="13" font-weight="700" letter-spacing="2">PR LAB</text>`);
-  body.push(`<text x="${padX + 74}" y="${brandY}" fill="${C.dim2}" font-size="13" letter-spacing="2">· WORLD OF WARSHIPS</text>`);
+  body.push(`<text x="${padX}" y="54" fill="${C.cyan}" font-size="13" font-weight="700" letter-spacing="2">PR LAB</text>`);
+  body.push(`<text x="${padX + 72}" y="54" fill="${C.dim2}" font-size="13" letter-spacing="2">· WORLD OF WARSHIPS</text>`);
 
-  // ── 名字 ──────────────────────────────────────────────────
-  // 名字：长了自动缩字号，别把右边信息挤掉
-  const nameY = brandY + 62;
+  // ── 头部：名字 / 区服 / 公会 / 注册时间 + 徽章 ────────────
+  const nameY = 118;
   const nameLen = String(name).length;
-  const nameSize = nameLen <= 16 ? 34 : nameLen <= 21 ? 29 : 24;
-  body.push(`<text x="${padX}" y="${nameY}" fill="${C.text}" font-size="${nameSize}" font-weight="700">${esc(cut(name, 26))}</text>`);
-  body.push(`<text x="${W - padX}" y="${nameY - 12}" fill="${C.dim}" font-size="14" text-anchor="end">${esc(p.realm || 'ASIA')}${info.id ? ' · ' + esc(info.id) : ''}</text>`);
-  body.push(`<text x="${W - padX}" y="${nameY + 12}" fill="${C.dim2}" font-size="14" text-anchor="end">${battles.toLocaleString()} 场 · ${ships} 艘</text>`);
+  const nameSize = nameLen <= 14 ? 40 : nameLen <= 20 ? 34 : 27;
+  body.push(`<text x="${padX}" y="${nameY}" fill="${C.text}" font-size="${nameSize}" font-weight="700">${esc(cut(name, 24))}</text>`);
+  body.push(`<text x="${padX}" y="${nameY + 26}" fill="${C.dim}" font-size="14.5">${esc(p.realm || 'ASIA')} — ${esc(info.id || '')}</text>`);
+  const clanTxt = info.clan ? `[${info.clan}]` : '无';
+  body.push(`<text x="${padX}" y="${nameY + 52}" fill="${C.dim2}" font-size="13.5">所属工会：<tspan fill="${C.text}">${esc(clanTxt)}</tspan></text>`);
+  body.push(`<text x="${padX}" y="${nameY + 76}" fill="${C.dim2}" font-size="13.5">注册时间：<tspan fill="${C.text}">${fmtDate(info.created)}</tspan></text>`);
 
-  // ── 分数卡 ────────────────────────────────────────────────
-  const cy = nameY + 28;
-  const cardH = 138;
-  body.push(`<rect x="${padX}" y="${cy}" width="${W - padX * 2}" height="${cardH}" rx="18" fill="${C.card}" stroke="${C.line}"/>`);
-  body.push(`<text x="${padX + 32}" y="${cy + 80}" fill="${t.color}" font-size="62" font-weight="700">${T.toLocaleString()}</text>`);
-  body.push(`<text x="${padX + 36}" y="${cy + 110}" fill="${t.color}" font-size="17" font-weight="700">${t.zh}</text>`);
-  body.push(`<text x="${padX + 36}" y="${cy + 130}" fill="${C.dim2}" font-size="12">超过 ${pct.toFixed(2)}% 的玩家</text>`);
+  // 徽章：圆环 + 舰影
+  const ex = W - padX - 44;
+  const ey = nameY - 22;
+  body.push(`<circle cx="${ex}" cy="${ey}" r="44" fill="rgba(76,201,240,0.07)" stroke="url(#iris)" stroke-width="2.4"/>`);
+  body.push(`<g transform="translate(${ex},${ey})" stroke="${C.cyan}" stroke-width="2.2" fill="none" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M -25 8 L -19 21 L 19 21 L 25 8 Z"/>
+    <path d="M -14 8 L -14 2 L 14 2 L 14 8"/>
+    <path d="M -8 -3 L -8 -9 L 6 -9 L 6 -3"/>
+    <path d="M -3 -9 L -3 -16"/>
+    <path d="M -30 0 L -25 0 M 25 0 L 30 0"/>
+  </g>`);
 
-  const kx = padX + 300;
+  // ── 评级条 ────────────────────────────────────────────────
+  let y = nameY + 98;
+  const bandH = 62;
+  body.push(`<rect x="${padX}" y="${y}" width="${W - padX * 2}" height="${bandH}" rx="14" fill="${t.color}" opacity="0.13"/>`);
+  body.push(`<rect x="${padX}" y="${y}" width="5" height="${bandH}" rx="2.5" fill="${t.color}"/>`);
+  body.push(`<text x="${padX + 22}" y="${y + 40}" fill="${t.color}" font-size="26" font-weight="700">「${t.zh}」</text>`);
+  const tagW = 92 + t.zh.length * 26;
+  body.push(`<text x="${padX + tagW}" y="${y + 38}" fill="${C.dim}" font-size="13.5">${esc(nt.text)}</text>`);
+  body.push(`<text x="${W - padX - 150}" y="${y + 38}" fill="${C.dim}" font-size="13">PR</text>`);
+  body.push(`<text x="${W - padX - 16}" y="${y + 42}" fill="${t.color}" font-size="30" font-weight="700" text-anchor="end">${num(T)}</text>`);
+
+  // ── KPI ──────────────────────────────────────────────────
+  y += bandH + 30;
   const kpis = [
-    ['胜率', `${wr.toFixed(2)}%`],
-    ['场均伤害', Math.round(avgDmg).toLocaleString()],
-    ['场均击杀', avgFrags.toFixed(2)],
+    ['战斗场数', num(battles)],
+    ['平均胜率', `${Number(pvp.winrate || 0).toFixed(2)}%`],
+    ['场均伤害', num(Math.round(pvp.avgDamage || 0))],
+    ['场均击杀', Number(pvp.avgFrags || 0).toFixed(2)],
+    ['场均经验', num(Math.round(pvp.avgXp || 0))],
   ];
+  const colW = (W - padX * 2) / kpis.length;
   kpis.forEach(([k, v], i) => {
-    const x = kx + i * 118;
-    body.push(`<text x="${x}" y="${cy + 52}" fill="${C.dim2}" font-size="12">${k}</text>`);
-    body.push(`<text x="${x}" y="${cy + 82}" fill="${C.text}" font-size="22" font-weight="700">${v}</text>`);
+    const x = padX + i * colW;
+    if (i > 0) body.push(`<line x1="${x}" y1="${y - 6}" x2="${x}" y2="${y + 58}" stroke="${C.line2}"/>`);
+    body.push(`<text x="${x + 18}" y="${y + 12}" fill="${C.dim2}" font-size="12.5">${k}</text>`);
+    body.push(`<text x="${x + 18}" y="${y + 46}" fill="${C.text}" font-size="26" font-weight="700">${v}</text>`);
+  });
+  y += 74;
+
+  // ── 船只数据（按舰种）──────────────────────────────────────
+  y += 34;
+  body.push(sectionTitle(padX, y, '船只数据'));
+  y += 26;
+  body.push(tableHead(y));
+  y += 30;
+  const classes = (s.classes || []).slice().sort(
+    (a, b) => CLASS_ORDER.indexOf(a.type) - CLASS_ORDER.indexOf(b.type)
+  );
+  classes.forEach((c, i) => {
+    body.push(tableRow(y, CLASS_ZH[c.type] || c.type, CLASS_EN[c.type] || '', c, i));
+    y += 32;
   });
 
-  // ── 七维 ──────────────────────────────────────────────────
-  let y = cy + cardH + 40;
-  body.push(`<text x="${padX}" y="${y}" fill="${C.dim2}" font-size="12" letter-spacing="1">七维 · 相对同船全服基准（标准差）</text>`);
+  // ── 等级数据 ──────────────────────────────────────────────
   y += 26;
-  body.push(`<g transform="translate(0,${y})">${dims.svg}</g>`);
-  y += dims.height;
+  body.push(sectionTitle(padX, y, '等级数据'));
+  y += 26;
+  body.push(tableHead(y));
+  y += 30;
+  const tiers = byTier(s.ships);
+  tiers.forEach((row, i) => {
+    body.push(tableRow(y, `${ROMAN[row.tier] || row.tier} 级`, '', row, i));
+    y += 32;
+  });
 
-  // ── 主力舰船 ──────────────────────────────────────────────
-  y += 34;
-  body.push(`<text x="${padX}" y="${y}" fill="${C.dim2}" font-size="12" letter-spacing="1">主力舰船</text>`);
+  // ── 分数分布 ──────────────────────────────────────────────
+  y += 26;
+  body.push(sectionTitle(padX, y, '分数分布'));
   y += 24;
-  body.push(`<g transform="translate(0,${y})">${topShips.svg}</g>`);
-  y += topShips.height;
+  const chartTop = y + 34;
+  const ch = distChart(opt.dist, T, padX + 8, chartTop, W - padX * 2 - 16, 210);
+  if (ch.svg) {
+    body.push(ch.svg);
+    y = chartTop + ch.height + 16;
+    body.push(`<text x="${W / 2}" y="${y + 4}" fill="${C.dim}" font-size="13" text-anchor="middle">超过 <tspan fill="${C.cyan}" font-weight="700">${pct.toFixed(2)}%</tspan> 的玩家 · 右侧为更强玩家</text>`);
+    y += 16;
+  }
+
+  // 隐藏信息：总场次
+  if (totalBattles && totalBattles !== battles) {
+    body.push(`<text x="${padX}" y="${y + 26}" fill="${C.dim2}" font-size="11.5">含排位/PVE 的总场次 ${num(totalBattles)} · 计入评分的随机战 ${num(battles)} 场 / ${ships} 艘</text>`);
+  }
 
   // ── 页脚 ──────────────────────────────────────────────────
-  y += 26;
+  y += 54;
   const origin = String(opt.origin || 'https://pr.wows-tool.top').replace(/\/+$/, '');
   body.push(`<line x1="${padX}" y1="${y}" x2="${W - padX}" y2="${y}" stroke="${C.line}"/>`);
-  body.push(`<text x="${padX}" y="${y + 24}" fill="${C.dim2}" font-size="12">数据：Wargaming 官方 API · ${origin.replace(/^https?:\/\//, '')}</text>`);
+  body.push(`<text x="${padX}" y="${y + 24}" fill="${C.dim2}" font-size="12">数据：Wargaming 官方 API · ${esc(origin.replace(/^https?:\/\//, ''))}</text>`);
   body.push(`<text x="${W - padX}" y="${y + 24}" fill="${C.dim2}" font-size="12" text-anchor="end">${new Date().toISOString().slice(0, 10)}</text>`);
   const H = y + 48;
 
@@ -199,9 +369,6 @@ function getSharp() {
   return sharpMod;
 }
 
-/**
- * SVG -> PNG buffer；sharp 不可用时抛错，由调用方回退成文字
- */
 async function renderPng(svg) {
   const sharp = getSharp();
   if (!sharp) throw new Error('sharp 未安装（npm i sharp）');

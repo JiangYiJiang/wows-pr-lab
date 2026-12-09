@@ -149,6 +149,7 @@ function scoreAccount(input, refs) {
     ships.push({
       sid: s.sid, name: m.zh || m.name, nameEn: m.name, type: m.type, tier: m.tier,
       battles: s.b, C, zs, tShip: SCORE_MEAN + SCORE_SD * C,
+      wins: s.wins || 0, dmg: s.dmg || 0, frags: s.frags || 0, xp: s.xp || 0,
     });
 
     for (const k of DIMS) {
@@ -156,8 +157,12 @@ function scoreAccount(input, refs) {
       dimAgg[k].sum += z[k] * w; dimAgg[k].w += w;
     }
     const cls = m.type || 'Cruiser';
-    classAgg[cls] = classAgg[cls] || { num: 0, den: 0 };
+    classAgg[cls] = classAgg[cls] || { num: 0, den: 0, wins: 0, dmg: 0, frags: 0, xp: 0 };
     classAgg[cls].num += s.b * zs; classAgg[cls].den += s.b;
+    classAgg[cls].wins += s.wins || 0;
+    classAgg[cls].dmg += s.dmg || 0;
+    classAgg[cls].frags += s.frags || 0;
+    classAgg[cls].xp += s.xp || 0;
   }
 
   const zAcc = den > 0 ? num / den : 0;
@@ -187,7 +192,17 @@ function scoreAccount(input, refs) {
   for (const k of DIMS) dims[k] = dimAgg[k].w > 0 ? dimAgg[k].sum / dimAgg[k].w : 0;
 
   const classes = Object.entries(classAgg)
-    .map(([k, v]) => ({ type: k, zs: v.num / v.den, battles: v.den }))
+    .map(([k, v]) => {
+      const zs = v.den > 0 ? v.num / v.den : 0;
+      return {
+        type: k, zs, battles: v.den,
+        T: Math.round(clamp(scoreOf(zs), 0, 3000)),
+        winrate: v.den ? (v.wins / v.den) * 100 : 0,
+        avgDamage: v.den ? v.dmg / v.den : 0,
+        avgFrags: v.den ? v.frags / v.den : 0,
+        avgXp: v.den ? v.xp / v.den : 0,
+      };
+    })
     .sort((a, b) => b.battles - a.battles);
 
   return {

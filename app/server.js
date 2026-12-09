@@ -23,7 +23,7 @@ async function renderPlayerCardPng(payload, origin) {
   const key = String((payload.player && payload.player.name) || '') + '|' + (payload.score ? Math.round(payload.score.T) : 0);
   const hit = cardCache.get(key);
   if (hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.png;
-  const svg = playerCardSvg(payload, { origin });
+  const svg = playerCardSvg(payload, { origin, dist: calibration.dist || null });
   const png = await renderCardPng(svg);
   cardCache.set(key, { png, at: Date.now() });
   if (cardCache.size > 60) cardCache.delete(cardCache.keys().next().value);
@@ -187,12 +187,15 @@ async function fetchRaw(id) {
   if (!info) return null;
 
   const st = await api('ships/stats', { account_id: id });
+  // 注意：WG 的 ships/stats 只返回 pvp 汇总，没有 pvp_solo/div2/div3 拆分
+  // （account/info 也只给 battles/distance/pvp），所以卡片不做「战斗类型」分表。
   const rows = (st[id] || []).map((s) => {
     const p = s.pvp || {};
     return {
       sid: s.ship_id, b: p.battles || 0, dmg: p.damage_dealt || 0, frags: p.frags || 0,
       scout: p.damage_scouting || 0, pot: (p.art_agro || 0) + (p.torpedo_agro || 0),
       cap: p.capture_points || 0, surv: p.survived_battles || 0, wins: p.wins || 0,
+      xp: p.xp || 0,
       lastBattle: s.last_battle_time || 0,
       pvp: p,
     };
@@ -202,6 +205,26 @@ async function fetchRaw(id) {
   rawCache.set(id, raw);
   if (rawCache.size > 50) rawCache.clear();
   return raw;
+}
+
+/** 公会标签（缓存 24 小时，取不到就返回空） */
+const clanCache = new Map();
+async function clanTag(id) {
+  const hit = clanCache.get(id);
+  if (hit && Date.now() - hit.t < 24 * 3600 * 1000) return hit.tag;
+  let tag = '';
+  try {
+    const ac = await api('clans/accountinfo', { account_id: id, extra: 'clan' });
+    const info = (ac && ac[id]) || {};
+    const clanId = info.clan_id || (info.clan && info.clan.clan_id);
+    if (clanId) {
+      const ci = await api('clans/info', { clan_id: clanId });
+      const c = ci && ci[clanId];
+      if (c && c.tag) tag = c.tag;
+    }
+  } catch (e) { tag = ''; }
+  clanCache.set(id, { tag, t: Date.now() });
+  return tag;
 }
 
 async function queryPlayer(q, weights, ip) {
@@ -228,16 +251,20 @@ async function queryPlayer(q, weights, ip) {
 
   const score = scoreAccount({ ships: rows, meta: shipMeta }, { baseline, sigma, calibration, weights: weights || undefined });
   const pvp = info.statistics.pvp || {};
+  const clan = await clanTag(info.account_id);
 
   const payload = {
     ok: true,
     player: {
       id: info.account_id, name: info.nickname, hidden: !!info.hidden_profile,
       battles: info.statistics.battles, created: info.created_at, lastBattle: info.last_battle_time,
+      clan,
       pvp: {
         battles: pvp.battles || 0, winrate: pvp.battles ? (pvp.wins / pvp.battles) * 100 : 0,
         avgDamage: pvp.battles ? pvp.damage_dealt / pvp.battles : 0,
         avgFrags: pvp.battles ? pvp.frags / pvp.battles : 0,
+        avgXp: pvp.battles ? (pvp.xp || 0) / pvp.battles : 0,
+        survivedRate: pvp.battles ? ((pvp.survived_battles || 0) / pvp.battles) * 100 : 0,
       },
     },
     score: {

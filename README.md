@@ -265,7 +265,7 @@ w = MAXW · √(total / maxTotal)      MAXW = 430px
 | `GET /api/meta` | 权重、校准参数、样本规模 | — |
 | `GET /card/player?q=` | 战绩卡片 PNG（760×~890，服务端 SVG + sharp 渲染） | 5 分钟 |
 
-`/card/player` 是给机器人用的图：同一份 `/api/player` 数据画成深色卡片（总分/评级/七维对比小条/主力舰船）。它需要 `sharp`（已在 `dependencies`）和系统 CJK 字体（`fonts-noto-cjk`）；两者缺失时机器人会自动降级回纯文本。
+`/card/player` 是给机器人用的图（900×~1300–1500）：昵称/区服/公会/注册时间 + 评级条（含距下一评级）+ 五项概况 + 按舰种与按等级的明细表（场数/评分/胜率/伤害/击杀/经验）+ 底部人群分布曲线标出玩家位置。它需要 `sharp`（已在 `dependencies`）和系统 CJK 字体（`fonts-noto-cjk`）；两者缺失时机器人会自动降级回纯文本。
 
 机器人入口（只在本机/服务器跑 `app/server.js` 时可用，Worker 上只有官方 webhook）：
 
