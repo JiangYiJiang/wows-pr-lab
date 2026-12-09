@@ -22,8 +22,25 @@ NapCat 的方式是**在服务器上跑一个真实的 QQ 客户端**，通过 H
 | CPU | 2 核 | NapCat 本身不重，但要跑 QQ 客户端 + Docker |
 | 内存 | **4 GB** | 本服务 ~300MB，NapCat ~1.5–2GB，2GB 会 OOM |
 | 磁盘 | 40 GB | QQ 客户端 + 消息缓存 |
-| 地域 | 香港 / 新加坡 | 免备案；大陆节点也行但 QQ 登录风控更敏感 |
+| 地域 | **内地（腾讯云上海/广州）优先**，香港备选 | 机器人不需要公网，内地零备案；见下表 |
 | 带宽 | 3 Mbps 够用 | 只有文字消息 |
+
+### 内地还是香港？
+
+**只跑机器人 → 内地更好，而且不需要备案。**
+
+NapCat 和本站服务在同一台机器上，消息上报走 `127.0.0.1` / Docker 内网，全程不出公网，所以**不需要域名、不需要 80/443、不需要备案**。
+
+| | 内地服务器 | 香港服务器 |
+|---|---|---|
+| 只跑机器人（本机互调） | ✅ 零备案 | ✅ 零备案 |
+| 同时开网页给别人访问 | ❌ 域名解析到内地 IP 必须备案（7–20 天） | ✅ 免备案 |
+| QQ 登录风控 | 相对更低（同城 IP） | 异地登录，风控更高 |
+| 到 WG API | 走国际出口，绕一点但可用 | 直连新加坡，更快 |
+| 价格（2核4G） | 新用户 ¥60–150/年 | ¥90/月左右 |
+
+> 注：无论内地还是香港，云服务器都是**数据中心 IP**，QQ 风控对这类 IP 有额外检查，属于概率问题。
+> 网页版继续放在 Cloudflare（`pr.wows-tool.top`），和机器人互不影响——两边不用部署在同一台机器。
 
 系统装好后：
 
@@ -49,8 +66,15 @@ sudo systemctl daemon-reload && sudo systemctl enable --now wows-pr
 curl -s localhost:5173/api/meta | head -c 80
 ```
 
-> `HOST` 默认 `127.0.0.1`。NapCat 在容器里时，要么把上报地址填成公网域名（走 Caddy），
-> 要么把 `HOST` 改成 `0.0.0.0` 并用 `sudo ufw deny 5173` 挡住外网。**推荐前者。**
+> **上报地址走内网，不要走公网。** NapCat 在容器里，本站服务在宿主机，两者同机：
+> 把 `HOST` 改成 `0.0.0.0`，再用防火墙挡住外网即可（机器只需这一个端口对外开放给容器网桥用，不面向公网）。
+>
+> ```bash
+> sudo ufw allow from 172.16.0.0/12 to any port 5173 proto tcp
+> sudo ufw deny 5173
+> ```
+>
+> 之后 NapCat 的上报地址填 `http://host.docker.internal:5173/api/onebot/event`。
 
 ## 3. 启动 NapCat
 
@@ -89,8 +113,8 @@ WebUI → 网络配置 → 新建：
 
 | 字段 | 值 |
 |---|---|
-| URL | `https://<你的域名>/api/onebot/event` |
-| 或内网 | `http://host.docker.internal:5173/api/onebot/event`（需 `HOST=0.0.0.0`） |
+| URL | `http://host.docker.internal:5173/api/onebot/event` ← 走内网，推荐 |
+| 备选 | `https://<你的域名>/api/onebot/event`（只有想走公网/多机部署时才用） |
 | Secret | 同上，填成 `ONEBOT_TOKEN`（会以 `Authorization: Bearer <secret>` 发出） |
 | 消息格式 | `array` |
 | 上报自身消息 | ❌ 关（否则机器人会回自己） |
