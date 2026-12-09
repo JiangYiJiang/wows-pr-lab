@@ -70,6 +70,8 @@ sudo chmod 600 /etc/wows-pr.env
 sudo editor /etc/wows-pr.env      # 填 WG_APP_ID、ONEBOT_TOKEN（先空着也行）
 sudo systemctl daemon-reload && sudo systemctl enable --now wows-pr
 curl -s localhost:5173/api/meta | head -c 80
+# 确认卡片渲染链路（sharp + 中文字体）可用
+curl -s -o /tmp/card.png "localhost:5173/card/player?q=JiangYi_HuaiXi" && file /tmp/card.png
 ```
 
 > **上报地址走内网，不要走公网。** NapCat 在容器里，本站服务在宿主机，两者同机：
@@ -134,12 +136,15 @@ WebUI → 网络配置 → 新建：
 
 | 输入 | 期望 |
 |---|---|
-| `/pr JiangYi_HuaiXi` | 返回 T 分、前 N%、七维、网页链接 |
+| `/pr JiangYi_HuaiXi` | 返回**一张战绩卡图片**（T 分、评级、舰种表、等级表、分布曲线）+ 网页链接 |
 | `@机器人 Reloading_Kawakaze_FOX` | 同上（被 @ 时可以直接喊昵称，不用指令） |
 | `/估值 JiangYi_HuaiXi` | 港区资产估值 |
 | `/pk 玩家A 玩家B` | 同船对决结果 |
 | `帮助` | 指令列表 |
 | 随便聊天 | **不回**（未 @ 且不是指令） |
+
+> 图片出不来（缺字体 / sharp 装不上）时会自动退回**文字版**，不会让机器人报错。
+> 手动看一张：`curl -o /tmp/c.png "http://127.0.0.1:5173/card/player?q=JiangYi_HuaiXi"`，能打开就是正常。
 
 本地已验证的行为（`node` 起假 NapCat，POST 模拟事件）：
 
