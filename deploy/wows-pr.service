@@ -1,0 +1,31 @@
+[Unit]
+Description=WoWS PR site + QQ bot
+Documentation=https://pr.wows-tool.top
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=wows
+Group=wows
+WorkingDirectory=/opt/wows-pr
+EnvironmentFile=/etc/wows-pr.env
+ExecStart=/usr/bin/node app/server.js
+Restart=always
+RestartSec=3
+# 允许 5 秒内 ACK 后继续在后台算分
+TimeoutStopSec=15
+
+# 日志进 journald：journalctl -u wows-pr -f
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=wows-pr
+
+# 基础加固
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,144 @@
+/**
+ * OneBot 11（NapCat / go-cqhttp 兼容）适配层
+ *
+ * 与 worker/qq/handler.js 的区别：
+ *   - 官方机器人是「腾讯把事件推给我」，必须验签（Ed25519）
+ *   - NapCat 是「我主动收事件 + 主动调发送接口」，鉴权靠 Bearer Token
+ *
+ * 复用：
+ *   - worker/qq/format.js  消息排版（纯字符串函数）
+ *   - app/server.js 的 queryPlayer / queryPk / queryValuation
+ *
+ * 不做的事：全量监听群消息（会刷屏）。只响应两种：
+ *   1) 消息里 @ 了机器人自己
+ *   2) 消息以已知指令开头（/pr、查询、估值、pk ...）
+ */
+
+import { helpText, playerText, valuationText, pkText, errorText, helpHint } from '../worker/qq/format.js';
+import { parse, splitPair } from '../worker/qq/handler.js';
+
+const MAX_LEN = 1200;
+/** 同一个群两次查询的最小间隔，防刷屏 */
+const COOLDOWN_MS = 3000;
+const DEFAULT_API = 'http://127.0.0.1:3000';
+
+const COMMANDS = new Set([
+  'pr', '查询', '评级', 'rating', 'ps',
+  '估值', '估价', '资产', 'zd', 'valuation',
+  'pk', 'vs', '对比', 'compare',
+  '帮助', 'help', '指令', '菜单', '?', '？',
+]);
+
+const lastAt = new Map(); // group_id/user_id -> ts
+const seen = new Set(); // message_id 去重
+
+/** 收到事件后调用；不返回消息，直接调 NapCat 发送接口 */
+export async function handleOneBot(event, env, deps) {
+  if (!event || event.post_type !== 'message') return { skipped: 'not-message' };
+  if (event.message_type !== 'group' && event.message_type !== 'private') return { skipped: 'unsupported-type' };
+
+  const selfId = String(event.self_id || '');
+  const msgId = event.message_id;
+  if (msgId != null) {
+    const key = String(msgId);
+    if (seen.has(key)) return { skipped: 'duplicate' };
+    seen.add(key);
+    if (seen.size > 2000) seen.clear();
+  }
+
+  const raw = String(event.raw_message || '');
+  const text = stripCq(raw).replace(/[\u3000\u00a0]/g, ' ').trim();
+  const mentioned = selfId && new RegExp(`\\[CQ:at,qq=${selfId}\\]`).test(raw);
+  // 去掉前导的 / 、！ 等符号再判断指令，否则 "/pr 张三" 会被当成闲聊忽略
+  const head = text.replace(/^[/／、。．.！!]+/, '').split(/\s/)[0].toLowerCase();
+
+  if (!text) return { skipped: 'empty' };
+  if (!mentioned && !COMMANDS.has(head)) return { skipped: 'not-for-me' };
+
+  const isGroup = event.message_type === 'group';
+  const target = isGroup ? event.group_id : event.user_id;
+  if (target == null) return { skipped: 'no-target' };
+
+  const now = Date.now();
+  const ck = String(target);
+  const prev = lastAt.get(ck) || 0;
+  if (now - prev < COOLDOWN_MS) return { skipped: 'cooldown' };
+  lastAt.set(ck, now);
+
+  const origin = String(env.ONEBOT_SITE_ORIGIN || env.QQ_SITE_ORIGIN || '').replace(/\/+$/, '');
+  let reply;
+  try {
+    reply = await run(text, env, deps, origin);
+  } catch (e) {
+    reply = errorText({ error: (e && e.message) || '内部错误' });
+  }
+
+  await send(isGroup, target, reply, env);
+  return { replied: true };
+}
+
+/** "/pr 张三" 或 "@我 张三" → 交给 handler 的 parse 逻辑 */
+async function run(text, env, deps, origin) {
+  let body = text;
+  // 以指令开头才走 parse；否则是纯昵称（被 @ 时）
+  const head = body.split(/\s/)[0].replace(/^[/／、。．.]+/, '').toLowerCase();
+  if (!COMMANDS.has(head)) {
+    body = '/pr ' + body;
+  }
+
+  const { cmd, rest } = parse(body);
+
+  if (!cmd || cmd === 'help') return helpText(origin);
+
+  if (cmd === 'player') {
+    if (!rest) return '用法：/pr 昵称（也可以 @我 直接喊昵称）';
+    return playerText(await deps.queryPlayer(rest, null), origin);
+  }
+
+  if (cmd === 'valuation') {
+    if (!rest) return '用法：/估值 昵称';
+    return valuationText(await deps.queryValuation(rest), origin);
+  }
+
+  if (cmd === 'pk') {
+    const parts = splitPair(rest);
+    if (parts.length < 2) return '用法：/pk 玩家A 玩家B';
+    return pkText(await deps.queryPk(parts[0], parts[1], null), parts[0], parts[1], origin);
+  }
+
+  return helpHint(origin);
+}
+
+async function send(isGroup, target, text, env) {
+  const api = String(env.ONEBOT_API_BASE || DEFAULT_API).replace(/\/+$/, '');
+  const action = isGroup ? 'send_group_msg' : 'send_private_msg';
+  const payload = isGroup
+    ? { group_id: target, message: [{ type: 'text', data: { text: clip(text) } }] }
+    : { user_id: target, message: [{ type: 'text', data: { text: clip(text) } }] };
+
+  const headers = { 'content-type': 'application/json' };
+  if (env.ONEBOT_TOKEN) headers.authorization = `Bearer ${env.ONEBOT_TOKEN}`;
+
+  try {
+    const r = await fetch(`${api}/${action}`, { method: 'POST', headers, body: JSON.stringify(payload) });
+    const data = await r.json().catch(() => null);
+    if (!r.ok || (data && data.retcode && data.retcode !== 0)) {
+      console.error('[onebot] send failed:', r.status, data && data.retcode, JSON.stringify(data).slice(0, 200));
+      return false;
+    }
+    return true;
+  } catch (e) {
+    console.error('[onebot] send error:', e && e.message);
+    return false;
+  }
+}
+
+/** 去掉 [CQ:at,qq=123] / [CQ:image,...] 之类的段，只留文字 */
+export function stripCq(s) {
+  return String(s || '').replace(/\[CQ:[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function clip(text) {
+  const s = String(text || '').trim();
+  return s.length <= MAX_LEN ? s : s.slice(0, MAX_LEN - 1) + '…';
+}

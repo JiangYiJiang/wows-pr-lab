@@ -450,6 +450,45 @@ async function queryValuation(q, ip, tok, shareOn) {
   return payload;
 }
 
+/* ---------- QQ 机器人 webhook：与 Cloudflare Worker 共用 worker/qq/handler.js ---------- */
+let qqHandlerPromise = null;
+let oneBotPromise = null;
+function loadQQHandler() {
+  if (!qqHandlerPromise) {
+    const { pathToFileURL } = require('url');
+    const file = pathToFileURL(path.join(__dirname, '..', 'worker', 'qq', 'handler.js')).href;
+    qqHandlerPromise = import(file);
+  }
+  return qqHandlerPromise;
+}
+
+function loadOneBot() {
+  if (!oneBotPromise) {
+    const { pathToFileURL } = require('url');
+    const file = pathToFileURL(path.join(__dirname, 'onebot.mjs')).href;
+    oneBotPromise = import(file);
+  }
+  return oneBotPromise;
+}
+
+function readRawBody(req, limit = 1 << 20) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > limit) {
+        reject(Object.assign(new Error('请求体过大'), { status: 413 }));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
 function serveStatic(req, res) {
   let p = decodeURIComponent(req.url.split('?')[0]);
   if (p === '/') p = '/index.html';
@@ -560,6 +599,69 @@ const server = http.createServer(async (req, res) => {
         share: shareRaw === '1' ? 'on' : (shareRaw === '0' ? 'off' : null),
         snapshotAt: snapAt,
       }));
+      return;
+    }
+    if (url.pathname === '/api/onebot/event') {
+      if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST' }).end(); return; }
+      const token = process.env.ONEBOT_TOKEN || '';
+      if (token) {
+        const got = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+        if (got !== token) { res.writeHead(401, { 'Content-Type': 'application/json' }).end('{"ok":false,"error":"unauthorized"}'); return; }
+      }
+      const raw = await readRawBody(req);
+      let event;
+      try { event = JSON.parse(raw); } catch { res.writeHead(400).end('{"ok":false,"error":"bad json"}'); return; }
+      // NapCat 只要求 200/204，不必等算完
+      res.writeHead(204).end();
+      const { handleOneBot } = await loadOneBot();
+      const envShim = {
+        WG_APP_ID: APP_ID,
+        ONEBOT_API_BASE: process.env.ONEBOT_API_BASE,
+        ONEBOT_TOKEN: process.env.ONEBOT_TOKEN,
+        ONEBOT_SITE_ORIGIN: process.env.ONEBOT_SITE_ORIGIN || process.env.QQ_SITE_ORIGIN || url.origin,
+      };
+      const deps = {
+        queryPlayer: (q, weights) => queryPlayer(q, weights, 'onebot'),
+        queryShip: (q, sid, weights) => queryShip(q, sid, weights, 'onebot'),
+        queryPk: (qa, qb, weights) => queryPk(qa, qb, weights, 'onebot'),
+        queryValuation: (q) => queryValuation(q, 'onebot'),
+      };
+      handleOneBot(event, envShim, deps)
+        .then((r) => { if (r && r.skipped && r.skipped !== 'not-for-me') console.log('[onebot] skipped:', r.skipped); })
+        .catch((e) => console.error('[onebot] handle error:', e && e.message));
+      return;
+    }
+    if (url.pathname === '/api/qq/webhook') {
+      const { handleQQ } = await loadQQHandler();
+      const raw = await readRawBody(req);
+      const headers = {};
+      for (const k of ['content-type', 'x-signature-timestamp', 'x-signature-ed25519']) {
+        if (req.headers[k]) headers[k] = req.headers[k];
+      }
+      const webReq = new Request(`http://${req.headers.host || 'localhost'}${req.url}`, {
+        method: req.method,
+        headers,
+        body: req.method === 'GET' || req.method === 'HEAD' ? undefined : raw,
+      });
+      const envShim = {
+        WG_APP_ID: APP_ID,
+        QQ_APP_ID: process.env.QQ_APP_ID,
+        QQ_CLIENT_SECRET: process.env.QQ_CLIENT_SECRET,
+        QQ_SKIP_SIGN: process.env.QQ_SKIP_SIGN,
+        QQ_SITE_ORIGIN: process.env.QQ_SITE_ORIGIN || url.origin,
+      };
+      const deps = {
+        queryPlayer: (q, weights) => queryPlayer(q, weights, 'qq'),
+        queryShip: (q, sid, weights) => queryShip(q, sid, weights, 'qq'),
+        queryPk: (qa, qb, weights) => queryPk(qa, qb, weights, 'qq'),
+        queryValuation: (q, env, ip, origin, tok, shareOn) => queryValuation(q, ip, tok, shareOn),
+      };
+      // handler 需要 waitUntil 才能在 5 秒内先 ACK、再后台算分
+      const ctxShim = { waitUntil: (p) => { Promise.resolve(p).catch(() => {}); } };
+      const out = await handleQQ(webReq, envShim, ctxShim, deps);
+      const outHeaders = {};
+      out.headers.forEach((v, k) => { outHeaders[k] = v; });
+      res.writeHead(out.status, outHeaders).end(await out.text());
       return;
     }
     if (url.pathname === '/api/player') {

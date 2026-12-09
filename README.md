@@ -245,7 +245,16 @@ w = MAXW · √(total / maxTotal)      MAXW = 430px
 
 本地不连 QQ 也能验证逻辑：`node tools/qq-selftest.mjs`（打桩 fetch，覆盖验签、回调校验、四条指令的排版与 URL 重发，共 34 项断言）。
 
-### 接口一览
+#### 方案 B：NapCat `/api/onebot/event`（免审核，小群自用）
+
+不想过平台审核、也不需要域名时，可以改走 **NapCat**：服务器上跑一个真实 QQ 客户端，用 OneBot 11 协议把消息推给 `POST /api/onebot/event`，我们再调它的 `/send_group_msg` 回消息。
+
+- 复用同一套 `worker/qq/format.js`，所以两条指令的排版完全一致；
+- 鉴权换成 `Authorization: Bearer $ONEBOT_TOKEN`（NapCat 的 HTTP 上报 Secret 与它保持一致）；
+- 只响应「@了机器人」或「以指令开头」的消息，同一群 3 秒限流、`message_id` 去重，避免刷屏；
+- **代价**：违反腾讯协议，账号可能被封，必须用小号。完整步骤见 [docs/napcat-deploy.md](./docs/napcat-deploy.md)。
+
+## 接口一览
 
 | 接口 | 返回 | 缓存 |
 |---|---|---|
@@ -254,6 +263,13 @@ w = MAXW · √(total / maxTotal)      MAXW = 430px
 | `GET /api/pk?a=&b=` | 两人 L1 总账 + L2 同船对决 | 5 分钟 |
 | `GET /api/valuation?q=` | 分项汇总、逐船明细、汇率、单价库版本 | 10 分钟 |
 | `GET /api/meta` | 权重、校准参数、样本规模 | — |
+
+机器人入口（只在本机/服务器跑 `app/server.js` 时可用，Worker 上只有官方 webhook）：
+
+| 接口 | 作用 |
+|---|---|
+| `POST /api/qq/webhook` | QQ 官方平台回调（Ed25519 验签） |
+| `POST /api/onebot/event` | NapCat / OneBot 11 事件（Bearer Token，需 `ONEBOT_TOKEN`） |
 
 授权与快照（不返回业务数据）：
 

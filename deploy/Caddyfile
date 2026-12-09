@@ -1,0 +1,23 @@
+# /etc/caddy/Caddyfile
+# Caddy 自动申请并续期 Let's Encrypt 证书，反向代理到本机 Node
+
+qq.example.com {
+	encode zstd gzip
+
+	# QQ 平台回调校验/事件都走这里；不要在 Caddy 层做鉴权
+	reverse_proxy 127.0.0.1:5173 {
+		header_up X-Real-IP {remote_host}
+		# 算分可能跑到 20 秒以上，别被默认超时掐断
+		transport http {
+			read_timeout 90s
+			write_timeout 90s
+		}
+	}
+
+	log {
+		output file /var/log/caddy/wows-pr.log {
+			roll_size 20mb
+			roll_keep 5
+		}
+	}
+}

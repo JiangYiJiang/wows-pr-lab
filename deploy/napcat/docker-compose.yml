@@ -1,0 +1,40 @@
+# NapCat + 本站服务：一台云服务器上跑起来
+#
+# 用法（在服务器上）：
+#   cd /opt/wows-pr/deploy/napcat
+#   cp ../../.env.example .env   # 或者手动建，填 QQ 账号等
+#   docker compose up -d
+#   docker compose logs -f napcat
+#
+# 关键点：
+#   1) 所有端口只绑 127.0.0.1 —— OneBot 接口默认无鉴权，暴露公网等于把 QQ 送人
+#   2) 本站服务在宿主机的 5173，容器里用 host.docker.internal 访问
+#   3) WebUI(6099) 用 SSH 隧道打开，不要开公网
+
+services:
+  napcat:
+    image: mlikiowa/napcat-docker:latest
+    container_name: napcat
+    restart: unless-stopped
+    environment:
+      - NAPCAT_UID=1000
+      - NAPCAT_GID=1000
+    ports:
+      - "127.0.0.1:3000:3000"   # OneBot 11 HTTP（本站服务调它发消息）
+      - "127.0.0.1:3001:3001"   # OneBot 11 WebSocket（备用）
+      - "127.0.0.1:6099:6099"   # WebUI（扫码登录 / 改配置）
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./data/qq:/app/.config/QQ
+      - ./data/config:/app/napcat/config
+    # NapCat 里跑的是完整 QQ 客户端，1.5G 内存起步
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
