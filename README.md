@@ -69,6 +69,23 @@ npm run deploy
 
 备选 Render / Railway：仓库已带 `render.yaml` 和 `Dockerfile`，环境变量填 `WG_APP_ID` 即可。这两条路径没有 KV，快照存进程内存。
 
+### 部署到自己的服务器（含机器人 + 卡片图）
+
+Workers 跑不了 `sharp`，所以 **`/card/player`（QQ 机器人回的战绩图）只在 Node 版可用**。
+一台干净的 Ubuntu 22.04/24.04（2 核 4G 起，NapCat 要 1.5–2G）上，一条命令装完：
+
+```bash
+sudo WG_APP_ID=<你的app_id> ./deploy/bootstrap.sh --domain pr.example.com --napcat
+```
+
+脚本会做：装 Node 22 + 中文字体 → 拉代码 → `npm ci` → 写 `/etc/wows-pr.env`（自动生成 `ONEBOT_TOKEN`）→
+ufw 只放行 22/80/443（5173 仅对 Docker 网段开放）→ systemd 常驻 → Caddy 自动 HTTPS → 拉 NapCat 容器，
+并在最后跑一遍自检（`/api/meta` + 渲染一张卡）。
+
+不带 `--domain` 就只跑 IP:5173；不带 `--napcat` 就只部署站点。重复执行安全（会 `git pull` 后重启）。
+
+详细步骤与排错见 [docs/napcat-deploy.md](./docs/napcat-deploy.md)。
+
 > `*.workers.dev` 域名在国内被 DNS 污染，直连超时，必须绑自定义域。
 
 ---
