@@ -1,4 +1,4 @@
-'use strict';
+﻿'use strict';
 /**
  * 战绩卡片渲染：SVG -> PNG（sharp/librsvg，不需要 Chromium）
  *
@@ -92,30 +92,17 @@ function rainbow(t) {
   return `hsl(${(282 * clamp01(t)).toFixed(0)}, 86%, 73%)`;
 }
 
-/** 表内相对标尺：让每列都铺满彩虹（红=本表最差，紫=本表最好） */
-const REL_KEYS = ['battles', 'T', 'winrate', 'avgDamage', 'avgFrags', 'avgXp'];
-function makeScales(rows) {
-  const s = {};
-  for (const k of REL_KEYS) {
-    const vals = rows.map((r) => Number(r[k] || 0)).filter((v) => Number.isFinite(v));
-    const min = vals.length ? Math.min(...vals) : 0;
-    const max = vals.length ? Math.max(...vals) : 1;
-    s[k] = { min, max: max > min ? max : min + 1 };
-  }
-  return s;
-}
-function relColor(v, sc) {
-  if (!sc) return C.text;
-  const t = (Number(v || 0) - sc.min) / (sc.max - sc.min);
-  return rainbow(0.1 + 0.88 * clamp01(t));
-}
-
-/** 各指标的「从差到好」映射 */
+/** 绝对标尺：每个指标固定「差→好」区间，跨玩家可比 */
 const Q = {
+  // 场数：10 场以下偏红，4000 场以上到紫（对数刻度）
   battles: (b) => rainbow((Math.log10(Math.max(1, Number(b) || 1) + 1) - 1.0) / 2.6),
+  // 评分：1000 分红 → 2400 分紫
   score: (T) => rainbow((Number(T) - 1000) / 1400),
+  // 七维 z：-0.9σ 红 → +0.6σ 紫
   z: (z) => rainbow((Number(z || 0) + 0.9) / 1.5),
+  // 胜率：42% 红 → 62% 紫
   wr: (w) => rainbow((Number(w) - 42) / 20),
+  // 经验：800 红 → 2300 紫
   xp: (v) => rainbow((Number(v) - 800) / 1500),
 };
 
@@ -144,9 +131,9 @@ function tableHead(y) {
   return out.join('');
 }
 
-function tableRow(y, name, en, row, idx, scales) {
+function tableRow(y, name, en, row, idx) {
   const t = row.T == null ? null : tierOf(row.T);
-  const z = row.z || {}; const sc = scales || {};
+  const z = row.z || {};
   const out = [];
   if (idx % 2 === 1) {
     out.push(`<rect x="36" y="${y - 18}" width="${W - 72}" height="30" rx="6" fill="rgba(255,255,255,0.022)"/>`);
@@ -154,19 +141,19 @@ function tableRow(y, name, en, row, idx, scales) {
   out.push(`<text x="44" y="${y}" fill="${C.text}" font-size="15">${esc(name)}</text>`);
   if (en) out.push(`<text x="${44 + name.length * 15 + 8}" y="${y}" fill="${C.dim2}" font-size="11.5">${esc(en)}</text>`);
 
-  out.push(`<text x="${COLS[0].x}" y="${y}" fill="${relColor(row.battles, sc.battles)}" font-size="15" font-weight="700" text-anchor="end">${num(row.battles)}</text>`);
+  out.push(`<text x="${COLS[0].x}" y="${y}" fill="${Q.battles(row.battles)}" font-size="15" font-weight="700" text-anchor="end">${num(row.battles)}</text>`);
   if (t) {
-    out.push(`<text x="${COLS[1].x}" y="${y}" fill="${relColor(row.T, sc.T)}" font-size="14.5" font-weight="700" text-anchor="end">${Math.round(row.T)}</text>`);
+    out.push(`<text x="${COLS[1].x}" y="${y}" fill="${Q.score(row.T)}" font-size="15" font-weight="700" text-anchor="end">${Math.round(row.T)}</text>`);
   } else {
-    out.push(`<text x="${COLS[1].x}" y="${y}" fill="${C.dim2}" font-size="14.5" text-anchor="end">—</text>`);
+    out.push(`<text x="${COLS[1].x}" y="${y}" fill="${C.dim2}" font-size="15" text-anchor="end">—</text>`);
   }
-  const wrColor = relColor(row.winrate, sc.winrate);
+  const wrColor = z.wr != null ? Q.z(z.wr) : Q.wr(row.winrate);
   out.push(`<text x="${COLS[2].x}" y="${y}" fill="${wrColor}" font-size="15" font-weight="700" text-anchor="end">${Number(row.winrate || 0).toFixed(2)}%</text>`);
-  const dmgColor = relColor(row.avgDamage, sc.avgDamage);
+  const dmgColor = z.dmg != null ? Q.z(z.dmg) : C.text;
   out.push(`<text x="${COLS[3].x}" y="${y}" fill="${dmgColor}" font-size="15" font-weight="700" text-anchor="end">${num(Math.round(row.avgDamage || 0))}</text>`);
-  const frColor = relColor(row.avgFrags, sc.avgFrags);
+  const frColor = z.frags != null ? Q.z(z.frags) : C.text;
   out.push(`<text x="${COLS[4].x}" y="${y}" fill="${frColor}" font-size="15" font-weight="700" text-anchor="end">${Number(row.avgFrags || 0).toFixed(2)}</text>`);
-  out.push(`<text x="${COLS[5].x}" y="${y}" fill="${relColor(row.avgXp, sc.avgXp)}" font-size="15" font-weight="700" text-anchor="end">${num(Math.round(row.avgXp || 0))}</text>`);
+  out.push(`<text x="${COLS[5].x}" y="${y}" fill="${Q.xp(row.avgXp)}" font-size="15" font-weight="700" text-anchor="end">${num(Math.round(row.avgXp || 0))}</text>`);
   return out.join('');
 }
 
@@ -339,9 +326,8 @@ function playerCardSvg(p, opt = {}) {
   const classes = (s.classes || []).slice().sort(
     (a, b) => CLASS_ORDER.indexOf(a.type) - CLASS_ORDER.indexOf(b.type)
   );
-  const classScales = makeScales(classes);
   classes.forEach((c, i) => {
-    body.push(tableRow(y, CLASS_ZH[c.type] || c.type, CLASS_EN[c.type] || '', c, i, classScales));
+    body.push(tableRow(y, CLASS_ZH[c.type] || c.type, CLASS_EN[c.type] || '', c, i));
     y += 32;
   });
 
@@ -354,9 +340,8 @@ function playerCardSvg(p, opt = {}) {
   const tiers = Array.isArray(s.tiers) && s.tiers.length
     ? s.tiers
     : byTier(s.ships);
-  const tierScales = makeScales(tiers);
   tiers.forEach((row, i) => {
-    body.push(tableRow(y, `${ROMAN[row.tier] || row.tier} 级`, '', row, i, tierScales));
+    body.push(tableRow(y, `${ROMAN[row.tier] || row.tier} 级`, '', row, i));
     y += 32;
   });
 
@@ -382,7 +367,7 @@ function playerCardSvg(p, opt = {}) {
   y += 54;
   const origin = String(opt.origin || 'https://pr.wows-tool.top').replace(/\/+$/, '');
   body.push(`<line x1="${padX}" y1="${y}" x2="${W - padX}" y2="${y}" stroke="${C.line}"/>`);
-  body.push(`<text x="${padX}" y="${y + 24}" fill="${C.dim2}" font-size="12">数据：Wargaming 官方 API · ${esc(origin.replace(/^https?:\/\//, ''))} · 颜色 = 同表内由差到好</text>`);
+  body.push(`<text x="${padX}" y="${y + 24}" fill="${C.dim2}" font-size="12">数据：Wargaming 官方 API · ${esc(origin.replace(/^https?:\/\//, ''))} · 颜色 = 相对同级基准（红弱 → 紫强）</text>`);
   body.push(`<text x="${W - padX}" y="${y + 24}" fill="${C.dim2}" font-size="12" text-anchor="end">${new Date().toISOString().slice(0, 10)}</text>`);
   const H = y + 48;
 
