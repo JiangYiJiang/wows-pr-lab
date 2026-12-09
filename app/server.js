@@ -270,7 +270,7 @@ async function queryPlayer(q, weights, ip) {
     score: {
       T: score.T, percentile: score.percentile, ci: score.ci,
       battles: score.battles, shipsCount: score.shipsCount,
-      zAcc: score.zAcc, dims: score.dims, classes: score.classes,
+      zAcc: score.zAcc, dims: score.dims, classes: score.classes, tiers: score.tiers,
       ships: score.ships,
       weights: weights || null,
     },

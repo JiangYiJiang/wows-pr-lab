@@ -135,6 +135,17 @@ function scoreAccount(input, refs) {
   const classAgg = {};
 
   let num = 0, den = 0;
+  const tierAgg = {};
+  const aggNew = () => ({ num: 0, den: 0, wins: 0, dmg: 0, frags: 0, xp: 0, zw: 0, zsum: {} });
+  const aggAdd = (bag, s, zs, z) => {
+    bag.num += s.b * zs; bag.den += s.b;
+    bag.wins += s.wins || 0;
+    bag.dmg += s.dmg || 0;
+    bag.frags += s.frags || 0;
+    bag.xp += s.xp || 0;
+    for (const k of DIMS) bag.zsum[k] = (bag.zsum[k] || 0) + z[k] * s.b;
+    bag.zw += s.b;
+  };
   for (const s of input.ships) {
     if (!s.b || s.b < MIN_SHIP_BATTLES) continue;
     const m = meta[s.sid];
@@ -157,12 +168,14 @@ function scoreAccount(input, refs) {
       dimAgg[k].sum += z[k] * w; dimAgg[k].w += w;
     }
     const cls = m.type || 'Cruiser';
-    classAgg[cls] = classAgg[cls] || { num: 0, den: 0, wins: 0, dmg: 0, frags: 0, xp: 0 };
-    classAgg[cls].num += s.b * zs; classAgg[cls].den += s.b;
-    classAgg[cls].wins += s.wins || 0;
-    classAgg[cls].dmg += s.dmg || 0;
-    classAgg[cls].frags += s.frags || 0;
-    classAgg[cls].xp += s.xp || 0;
+    classAgg[cls] = classAgg[cls] || aggNew();
+    aggAdd(classAgg[cls], s, zs, z);
+
+    const tk = Number(m.tier) || 0;
+    if (tk) {
+      tierAgg[tk] = tierAgg[tk] || aggNew();
+      aggAdd(tierAgg[tk], s, zs, z);
+    }
   }
 
   const zAcc = den > 0 ? num / den : 0;
@@ -191,24 +204,34 @@ function scoreAccount(input, refs) {
   const dims = {};
   for (const k of DIMS) dims[k] = dimAgg[k].w > 0 ? dimAgg[k].sum / dimAgg[k].w : 0;
 
+  const aggOut = (bag, extra) => {
+    const zs = bag.den > 0 ? bag.num / bag.den : 0;
+    const zd = {};
+    for (const k of DIMS) zd[k] = bag.zw ? Math.round((bag.zsum[k] / bag.zw) * 1000) / 1000 : 0;
+    return Object.assign({}, extra, {
+      zs,
+      battles: bag.den,
+      T: Math.round(clamp(scoreOf(zs), 0, 3000)),
+      winrate: bag.den ? (bag.wins / bag.den) * 100 : 0,
+      avgDamage: bag.den ? bag.dmg / bag.den : 0,
+      avgFrags: bag.den ? bag.frags / bag.den : 0,
+      avgXp: bag.den ? bag.xp / bag.den : 0,
+      z: zd,
+    });
+  };
+
   const classes = Object.entries(classAgg)
-    .map(([k, v]) => {
-      const zs = v.den > 0 ? v.num / v.den : 0;
-      return {
-        type: k, zs, battles: v.den,
-        T: Math.round(clamp(scoreOf(zs), 0, 3000)),
-        winrate: v.den ? (v.wins / v.den) * 100 : 0,
-        avgDamage: v.den ? v.dmg / v.den : 0,
-        avgFrags: v.den ? v.frags / v.den : 0,
-        avgXp: v.den ? v.xp / v.den : 0,
-      };
-    })
+    .map(([k, v]) => aggOut(v, { type: k }))
     .sort((a, b) => b.battles - a.battles);
+
+  const tiers = Object.entries(tierAgg)
+    .map(([k, v]) => aggOut(v, { tier: Number(k) }))
+    .sort((a, b) => b.tier - a.tier);
 
   return {
     zAcc, T: Math.round(T), percentile: Math.round(p * 10000) / 100,
     ci: Math.round(ci), battles: den, shipsCount: ships.length,
-    dims, classes,
+    dims, classes, tiers,
     ships: ships.sort((a, b) => b.battles - a.battles),
   };
 }

@@ -30,7 +30,7 @@ const C = {
 };
 
 const CLASS_ZH = {
-  AirCarrier: '空母', Battleship: '战列', Cruiser: '巡洋', Destroyer: '驱逐', Submarine: '潜艇',
+  AirCarrier: '航母', Battleship: '战列', Cruiser: '巡洋', Destroyer: '驱逐', Submarine: '潜艇',
 };
 const CLASS_EN = {
   AirCarrier: 'CV', Battleship: 'BB', Cruiser: 'CA', Destroyer: 'DD', Submarine: 'SS',
@@ -85,6 +85,40 @@ function fmtDate(unix) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
+const clamp01 = (v) => Math.max(0, Math.min(1, v));
+
+/** 彩虹色：t=0 差（红）→ t=1 好（紫） */
+function rainbow(t) {
+  return `hsl(${(282 * clamp01(t)).toFixed(0)}, 86%, 73%)`;
+}
+
+/** 表内相对标尺：让每列都铺满彩虹（红=本表最差，紫=本表最好） */
+const REL_KEYS = ['battles', 'T', 'winrate', 'avgDamage', 'avgFrags', 'avgXp'];
+function makeScales(rows) {
+  const s = {};
+  for (const k of REL_KEYS) {
+    const vals = rows.map((r) => Number(r[k] || 0)).filter((v) => Number.isFinite(v));
+    const min = vals.length ? Math.min(...vals) : 0;
+    const max = vals.length ? Math.max(...vals) : 1;
+    s[k] = { min, max: max > min ? max : min + 1 };
+  }
+  return s;
+}
+function relColor(v, sc) {
+  if (!sc) return C.text;
+  const t = (Number(v || 0) - sc.min) / (sc.max - sc.min);
+  return rainbow(0.1 + 0.88 * clamp01(t));
+}
+
+/** 各指标的「从差到好」映射 */
+const Q = {
+  battles: (b) => rainbow((Math.log10(Math.max(1, Number(b) || 1) + 1) - 1.0) / 2.6),
+  score: (T) => rainbow((Number(T) - 1000) / 1400),
+  z: (z) => rainbow((Number(z || 0) + 0.9) / 1.5),
+  wr: (w) => rainbow((Number(w) - 42) / 20),
+  xp: (v) => rainbow((Number(v) - 800) / 1500),
+};
+
 /** 段标题：左侧竖条 + 文本（对齐参考卡的「总体数据」样式） */
 function sectionTitle(x, y, text) {
   return `<rect x="${x}" y="${y - 13}" width="3" height="16" rx="1.5" fill="${C.cyan}"/>` +
@@ -110,8 +144,9 @@ function tableHead(y) {
   return out.join('');
 }
 
-function tableRow(y, name, en, row, idx) {
+function tableRow(y, name, en, row, idx, scales) {
   const t = row.T == null ? null : tierOf(row.T);
+  const z = row.z || {}; const sc = scales || {};
   const out = [];
   if (idx % 2 === 1) {
     out.push(`<rect x="36" y="${y - 18}" width="${W - 72}" height="30" rx="6" fill="rgba(255,255,255,0.022)"/>`);
@@ -119,21 +154,23 @@ function tableRow(y, name, en, row, idx) {
   out.push(`<text x="44" y="${y}" fill="${C.text}" font-size="15">${esc(name)}</text>`);
   if (en) out.push(`<text x="${44 + name.length * 15 + 8}" y="${y}" fill="${C.dim2}" font-size="11.5">${esc(en)}</text>`);
 
-  out.push(`<text x="${COLS[0].x}" y="${y}" fill="${C.text}" font-size="14.5" text-anchor="end">${num(row.battles)}</text>`);
+  out.push(`<text x="${COLS[0].x}" y="${y}" fill="${relColor(row.battles, sc.battles)}" font-size="15" font-weight="700" text-anchor="end">${num(row.battles)}</text>`);
   if (t) {
-    out.push(`<text x="${COLS[1].x}" y="${y}" fill="${t.color}" font-size="14.5" font-weight="700" text-anchor="end">${Math.round(row.T)}</text>`);
+    out.push(`<text x="${COLS[1].x}" y="${y}" fill="${relColor(row.T, sc.T)}" font-size="14.5" font-weight="700" text-anchor="end">${Math.round(row.T)}</text>`);
   } else {
     out.push(`<text x="${COLS[1].x}" y="${y}" fill="${C.dim2}" font-size="14.5" text-anchor="end">—</text>`);
   }
-  const wrColor = row.winrate >= 50 ? C.text : C.bad;
-  out.push(`<text x="${COLS[2].x}" y="${y}" fill="${wrColor}" font-size="14.5" text-anchor="end">${Number(row.winrate || 0).toFixed(2)}%</text>`);
-  out.push(`<text x="${COLS[3].x}" y="${y}" fill="${C.text}" font-size="14.5" text-anchor="end">${num(Math.round(row.avgDamage || 0))}</text>`);
-  out.push(`<text x="${COLS[4].x}" y="${y}" fill="${C.text}" font-size="14.5" text-anchor="end">${Number(row.avgFrags || 0).toFixed(2)}</text>`);
-  out.push(`<text x="${COLS[5].x}" y="${y}" fill="${C.text}" font-size="14.5" text-anchor="end">${num(Math.round(row.avgXp || 0))}</text>`);
+  const wrColor = relColor(row.winrate, sc.winrate);
+  out.push(`<text x="${COLS[2].x}" y="${y}" fill="${wrColor}" font-size="15" font-weight="700" text-anchor="end">${Number(row.winrate || 0).toFixed(2)}%</text>`);
+  const dmgColor = relColor(row.avgDamage, sc.avgDamage);
+  out.push(`<text x="${COLS[3].x}" y="${y}" fill="${dmgColor}" font-size="15" font-weight="700" text-anchor="end">${num(Math.round(row.avgDamage || 0))}</text>`);
+  const frColor = relColor(row.avgFrags, sc.avgFrags);
+  out.push(`<text x="${COLS[4].x}" y="${y}" fill="${frColor}" font-size="15" font-weight="700" text-anchor="end">${Number(row.avgFrags || 0).toFixed(2)}</text>`);
+  out.push(`<text x="${COLS[5].x}" y="${y}" fill="${relColor(row.avgXp, sc.avgXp)}" font-size="15" font-weight="700" text-anchor="end">${num(Math.round(row.avgXp || 0))}</text>`);
   return out.join('');
 }
 
-/** 等级聚合：把每艘船的原始数据按等级合并 */
+/** 等级聚合（无 tiers 字段时的兜底，按等级从高到低） */
 function byTier(ships) {
   const agg = {};
   for (const s of ships || []) {
@@ -158,7 +195,7 @@ function byTier(ships) {
       avgFrags: a.frags / a.battles,
       avgXp: a.xp / a.battles,
     }))
-    .sort((a, b) => a.tier - b.tier);
+    .sort((a, b) => b.tier - a.tier);
 }
 
 /** 分数分布曲线（经验人群分布），标出玩家位置 */
@@ -272,23 +309,24 @@ function playerCardSvg(p, opt = {}) {
   const tagW = 92 + t.zh.length * 26;
   body.push(`<text x="${padX + tagW}" y="${y + 38}" fill="${C.dim}" font-size="13.5">${esc(nt.text)}</text>`);
   body.push(`<text x="${W - padX - 150}" y="${y + 38}" fill="${C.dim}" font-size="13">PR</text>`);
-  body.push(`<text x="${W - padX - 16}" y="${y + 42}" fill="${t.color}" font-size="30" font-weight="700" text-anchor="end">${num(T)}</text>`);
+  body.push(`<text x="${W - padX - 16}" y="${y + 42}" fill="${Q.score(T)}" font-size="30" font-weight="700" text-anchor="end">${num(T)}</text>`);
 
   // ── KPI ──────────────────────────────────────────────────
   y += bandH + 30;
+  const dims = s.dims || {};
   const kpis = [
-    ['战斗场数', num(battles)],
-    ['平均胜率', `${Number(pvp.winrate || 0).toFixed(2)}%`],
-    ['场均伤害', num(Math.round(pvp.avgDamage || 0))],
-    ['场均击杀', Number(pvp.avgFrags || 0).toFixed(2)],
-    ['场均经验', num(Math.round(pvp.avgXp || 0))],
+    ['战斗场数', num(battles), Q.battles(battles)],
+    ['平均胜率', `${Number(pvp.winrate || 0).toFixed(2)}%`, dims.wr != null ? Q.z(dims.wr) : Q.wr(pvp.winrate)],
+    ['场均伤害', num(Math.round(pvp.avgDamage || 0)), dims.dmg != null ? Q.z(dims.dmg) : Q.text],
+    ['场均击杀', Number(pvp.avgFrags || 0).toFixed(2), dims.frags != null ? Q.z(dims.frags) : Q.text],
+    ['场均经验', num(Math.round(pvp.avgXp || 0)), Q.xp(pvp.avgXp)],
   ];
   const colW = (W - padX * 2) / kpis.length;
-  kpis.forEach(([k, v], i) => {
+  kpis.forEach(([k, v, col], i) => {
     const x = padX + i * colW;
     if (i > 0) body.push(`<line x1="${x}" y1="${y - 6}" x2="${x}" y2="${y + 58}" stroke="${C.line2}"/>`);
     body.push(`<text x="${x + 18}" y="${y + 12}" fill="${C.dim2}" font-size="12.5">${k}</text>`);
-    body.push(`<text x="${x + 18}" y="${y + 46}" fill="${C.text}" font-size="26" font-weight="700">${v}</text>`);
+    body.push(`<text x="${x + 18}" y="${y + 46}" fill="${col}" font-size="26" font-weight="700">${v}</text>`);
   });
   y += 74;
 
@@ -301,8 +339,9 @@ function playerCardSvg(p, opt = {}) {
   const classes = (s.classes || []).slice().sort(
     (a, b) => CLASS_ORDER.indexOf(a.type) - CLASS_ORDER.indexOf(b.type)
   );
+  const classScales = makeScales(classes);
   classes.forEach((c, i) => {
-    body.push(tableRow(y, CLASS_ZH[c.type] || c.type, CLASS_EN[c.type] || '', c, i));
+    body.push(tableRow(y, CLASS_ZH[c.type] || c.type, CLASS_EN[c.type] || '', c, i, classScales));
     y += 32;
   });
 
@@ -312,9 +351,12 @@ function playerCardSvg(p, opt = {}) {
   y += 26;
   body.push(tableHead(y));
   y += 30;
-  const tiers = byTier(s.ships);
+  const tiers = Array.isArray(s.tiers) && s.tiers.length
+    ? s.tiers
+    : byTier(s.ships);
+  const tierScales = makeScales(tiers);
   tiers.forEach((row, i) => {
-    body.push(tableRow(y, `${ROMAN[row.tier] || row.tier} 级`, '', row, i));
+    body.push(tableRow(y, `${ROMAN[row.tier] || row.tier} 级`, '', row, i, tierScales));
     y += 32;
   });
 
@@ -340,7 +382,7 @@ function playerCardSvg(p, opt = {}) {
   y += 54;
   const origin = String(opt.origin || 'https://pr.wows-tool.top').replace(/\/+$/, '');
   body.push(`<line x1="${padX}" y1="${y}" x2="${W - padX}" y2="${y}" stroke="${C.line}"/>`);
-  body.push(`<text x="${padX}" y="${y + 24}" fill="${C.dim2}" font-size="12">数据：Wargaming 官方 API · ${esc(origin.replace(/^https?:\/\//, ''))}</text>`);
+  body.push(`<text x="${padX}" y="${y + 24}" fill="${C.dim2}" font-size="12">数据：Wargaming 官方 API · ${esc(origin.replace(/^https?:\/\//, ''))} · 颜色 = 同表内由差到好</text>`);
   body.push(`<text x="${W - padX}" y="${y + 24}" fill="${C.dim2}" font-size="12" text-anchor="end">${new Date().toISOString().slice(0, 10)}</text>`);
   const H = y + 48;
 
