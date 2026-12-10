@@ -1,0 +1,98 @@
+name: deploy
+
+# push 到 main 就部署；也可以在 Actions 页面手动触发
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# 同一时间只跑一个部署，后到的顶掉排队中的（不打断正在跑的）
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Prepare SSH
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -eu
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          if [ -n "${KNOWN_HOSTS:-}" ]; then
+            printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            # 没配 known_hosts 时退一步：先扫一次再连（首次部署方便）
+            ssh-keyscan -p "${{ secrets.DEPLOY_PORT || '22' }}" "${{ secrets.DEPLOY_HOST }}" > ~/.ssh/known_hosts
+          fi
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Sync files
+        env:
+          SSH_PORT: ${{ secrets.DEPLOY_PORT || '22' }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER: ${{ secrets.DEPLOY_USER }}
+          PATH_REMOTE: ${{ secrets.DEPLOY_PATH || '/opt/wows-pr' }}
+        run: |
+          set -eu
+          rsync -az --delete \
+            --exclude='.git/' \
+            --exclude='node_modules/' \
+            --exclude='.env' \
+            --exclude='.deploy-manifest.sha1' \
+            --exclude='previews/' \
+            --exclude='pipeline/' \
+            --exclude='session/' \
+            --exclude='_*.mjs' --exclude='_*.js' --exclude='_*.png' --exclude='_*.json' \
+            -e "ssh -i ~/.ssh/deploy_key -p $SSH_PORT -o StrictHostKeyChecking=yes" \
+            ./ "$USER@$HOST:$PATH_REMOTE/"
+
+      - name: Install deps and restart
+        env:
+          SSH_PORT: ${{ secrets.DEPLOY_PORT || '22' }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER: ${{ secrets.DEPLOY_USER }}
+          PATH_REMOTE: ${{ secrets.DEPLOY_PATH || '/opt/wows-pr' }}
+        run: |
+          set -eu
+          ssh -i ~/.ssh/deploy_key -p "$SSH_PORT" -o StrictHostKeyChecking=yes \
+            "$USER@$HOST" "PATH_REMOTE='$PATH_REMOTE' bash -s" <<'REMOTE'
+          set -eu
+          cd "$PATH_REMOTE"
+
+          # 依赖只在清单变化时才装，省掉每次都跑 npm 的时间
+          need_install=0
+          if [ ! -d node_modules ]; then
+            need_install=1
+          elif [ -f .deploy-manifest.sha1 ]; then
+            now=$(sha1sum package-lock.json 2>/dev/null | cut -d' ' -f1 || true)
+            [ "$now" != "$(cat .deploy-manifest.sha1)" ] && need_install=1
+          else
+            need_install=1
+          fi
+          if [ "$need_install" = 1 ]; then
+            echo "==> npm install"
+            npm install --omit=dev --no-audit --no-fund
+            sha1sum package-lock.json 2>/dev/null | cut -d' ' -f1 > .deploy-manifest.sha1 || true
+          else
+            echo "==> deps unchanged, skip npm"
+          fi
+
+          sudo systemctl restart wows-pr
+          sleep 2
+          sudo systemctl is-active wows-pr
+
+          # 健康检查：拿不到 meta 就算部署失败
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://127.0.0.1:5173/api/meta || true)
+          echo "health: $code"
+          [ "$code" = "200" ]
+          REMOTE
