@@ -142,12 +142,40 @@ fi
 if [[ "$WITH_NAPCAT" -eq 1 ]]; then
   log "附加：安装 Docker 并启动 NapCat"
   if ! command -v docker >/dev/null; then
-    curl -fsSL https://get.docker.com | sh >/dev/null
+    # 国内直连 get.docker.com 常被 reset，优先走发行版仓库（腾讯/阿里镜像秒下）
+    if ! apt-get install -y -qq docker.io docker-compose-v2 >/dev/null 2>&1; then
+      apt-get install -y -qq docker.io docker-compose >/dev/null 2>&1 || true
+    fi
+    if ! command -v docker >/dev/null; then
+      curl -fsSL --connect-timeout 20 https://get.docker.com | sh >/dev/null \
+        || curl -fsSL --connect-timeout 20 https://get.docker.com | sh -s -- --mirror Aliyun >/dev/null \
+        || die "Docker 装不上：手动执行 apt install -y docker.io docker-compose-v2 后重跑本脚本"
+    fi
   fi
   systemctl enable --now docker >/dev/null 2>&1 || true
+
+  # 镜像加速：只在没配过时写，避免覆盖用户自己的设置
+  if [[ ! -f /etc/docker/daemon.json ]]; then
+    mkdir -p /etc/docker
+    cat >/etc/docker/daemon.json <<'JSON'
+{
+  "registry-mirrors": [
+    "https://docker.m.daocloud.io",
+    "https://docker.1ms.run",
+    "https://dockerproxy.net"
+  ]
+}
+JSON
+    systemctl restart docker >/dev/null 2>&1 || true
+  fi
+
   mkdir -p "$APP_DIR/deploy/napcat/data"
   chown -R 1000:1000 "$APP_DIR/deploy/napcat/data"
-  ( cd "$APP_DIR/deploy/napcat" && docker compose up -d )
+  if docker compose version >/dev/null 2>&1; then
+    ( cd "$APP_DIR/deploy/napcat" && docker compose up -d )
+  else
+    ( cd "$APP_DIR/deploy/napcat" && docker-compose up -d )
+  fi
   echo
   echo "NapCat 已启动。扫码方式："
   echo "  ssh -L 6099:127.0.0.1:6099 root@<本机IP>"

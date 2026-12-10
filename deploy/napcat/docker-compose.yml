@@ -29,10 +29,8 @@ services:
       - ./data/qq:/app/.config/QQ
       - ./data/config:/app/napcat/config
     # NapCat 里跑的是完整 QQ 客户端，1.5G 内存起步
-    deploy:
-      resources:
-        limits:
-          memory: 2G
+    # mem_limit 在 docker compose（非 swarm）下才生效
+    mem_limit: 2g
     logging:
       driver: json-file
       options:
