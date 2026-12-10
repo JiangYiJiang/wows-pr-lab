@@ -2,6 +2,8 @@
 # 一键部署脚本：把 wows-pr-lab 装到一台干净的 Ubuntu 22.04/24.04 上
 #
 #   sudo WG_APP_ID=xxxx ./bootstrap.sh                      # 只要站点（IP:5173）
+#   sudo WG_APP_ID=xxxx ./bootstrap.sh --napcat --site-url https://pr.example.com
+#                                                          # 只跑机器人，链接指向已有站点
 #   sudo WG_APP_ID=xxxx ./bootstrap.sh --domain pr.example.com   # + Caddy 自动 HTTPS
 #   sudo WG_APP_ID=xxxx ./bootstrap.sh --domain pr.example.com --napcat
 #
@@ -10,6 +12,7 @@
 set -euo pipefail
 
 DOMAIN=""
+SITE_URL=""
 WITH_NAPCAT=0
 REPO_URL="https://github.com/JiangYiJiang/wows-pr-lab.git"
 APP_DIR="/opt/wows-pr"
@@ -20,6 +23,7 @@ PORT="5173"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --domain) DOMAIN="${2:-}"; shift 2 ;;
+    --site-url) SITE_URL="${2:-}"; shift 2 ;;
     --napcat) WITH_NAPCAT=1; shift ;;
     --repo) REPO_URL="${2:-}"; shift 2 ;;
     --dir) APP_DIR="${2:-}"; shift 2 ;;
@@ -74,6 +78,7 @@ ONEBOT_TOKEN=$TOKEN
 ONEBOT_API_BASE=http://127.0.0.1:3000
 EOF
   [[ -n "$DOMAIN" ]] && echo "ONEBOT_SITE_ORIGIN=https://$DOMAIN" >>"$ENV_FILE"
+  [[ -z "$DOMAIN" && -n "$SITE_URL" ]] && echo "ONEBOT_SITE_ORIGIN=$SITE_URL" >>"$ENV_FILE"
   chmod 600 "$ENV_FILE"
   chown root:"$APP_USER" "$ENV_FILE"
   echo "已生成 ONEBOT_TOKEN=$TOKEN（NapCat 里要用同一个）"
