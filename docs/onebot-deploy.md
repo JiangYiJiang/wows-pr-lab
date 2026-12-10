@@ -116,11 +116,38 @@ NeroNet 不实现协议，它**挂载到已经登录的 QQ 客户端**上，由�
 4. NeroNet 默认监听 `127.0.0.1:3000`（HTTP）与 `3001`（正向 WS），
    管理界面 `127.0.0.1:5099`，令牌在 `data/config/local-token`。
 5. 在 NeroNet 的 OneBot 配置里：
-   - **HTTP 服务**：`127.0.0.1:3000`，Secret 填 `ONEBOT_TOKEN`
-   - **HTTP 上报**：`http://127.0.0.1:5173/api/onebot/event`，Secret 同上
+   - **HTTP 服务**：**`0.0.0.0:3000`**（不是 `127.0.0.1`，见下方第一个坑），Secret 填 `ONEBOT_TOKEN`
+   - **HTTP 上报**：`http://172.18.0.1:5173/api/onebot/event`（容器走 Docker 桥关网关，不是 `127.0.0.1`），Secret 同上
 
-> 上报地址走 `127.0.0.1`，**不要暴露公网**。
+> 上报地址走内网，**不要暴露公网**。
 > 管理界面也不要暴露：需要时用 `ssh -L 5099:127.0.0.1:5099 ubuntu@<公网IP>` 隧道过去。
+
+### 实机踩到的两个坑
+
+**坑 1：HTTP 服务 host 必须 `0.0.0.0`。**
+容器里写 `127.0.0.1:3000` 时，Docker 的端口映射从 `172.18.0.2` 进来，连不上，
+宿主访问表现为 `curl: (56) Recv failure: Connection reset by peer`。
+改成 `0.0.0.0` 后 `/proc/net/tcp` 从 `0100007F:0BB8` 变成 `00000000:0BB8` 才正常。
+
+**坑 2：改配置后只重启 gateway，不要 `docker restart`。**
+`docker restart` 会丢掉 QQ 登录态，回到扫码页。正确做法：
+
+```bash
+sudo docker exec -u root neronet pkill -f "app/index.mjs gateway"
+# supervisor 会在约 10 秒后自动拉起，QQ 进程不受影响
+```
+
+日志里看到 `[Gateway] independent upper started (OneBot http-default, ws-default, wows-pr, ...)` 即生效。
+
+**鉴权：NeroNet 用的是 HMAC 签名，不是 Bearer。**
+它发 `X-Signature: sha1=<hex HMAC-SHA1(secret, body)>`。
+本站后端三种都认（`Authorization: Bearer` / `X-Signature` / `?access_token=`），
+拒绝时会在日志打印实际收到的内容：
+
+```
+[onebot] reject: {"auth":"(none)","sig":"sha1=…","query":"(none)","ua":"…"}
+[onebot] auth via hmac        # 通过时会这样记一行
+```
 
 ## 5. 验证
 
@@ -152,8 +179,11 @@ sudo tar czf ~/qq-data-$(date +%F).tgz /opt/<实现端数据目录>
 
 | 现象 | 排查 |
 |---|---|
-| 群里发消息没反应 | `journalctl -u wows-pr -n 50`；确认上报地址、Bearer 是否一致 |
-| 返回 401 | `ONEBOT_TOKEN` 与实现端 Secret 不一致 |
+| 群里发消息没反应 | `journalctl -u wows-pr -f`；NeroNet 侧看 `docker exec neronet tail -5 /data/bot/logs/neronet-*.log` |
+| 日志 `oneBotHttpPostFailed … TimeoutError` | 容器打不到宿主的端口：上报地址要用 `172.18.0.1`（桥网关），不是 `127.0.0.1` |
+| 返回 401 | 看服务端 `[onebot] reject:` 那行；三种鉴权都不匹配说明 Secret 不一致 |
+| 宿主 `curl: (56)` 连接重置 | NeroNet 的 HTTP 服务 host 写成了 `127.0.0.1`，改 `0.0.0.0` 后只重启 gateway |
+| 掉登录要重新扫码 | 用了 `docker restart`；改成 `pkill -f "app/index.mjs gateway"` 热重启 |
 | 图片是方块 | 装 `fonts-noto-cjk` 后 `systemctl restart wows-pr` |
 | 图片接口 500 | `npm ls sharp`；缺 sharp 时会自动退回纯文本 |
 | 掉线 | 重新扫码；检查是否被风控（换号更稳） |
