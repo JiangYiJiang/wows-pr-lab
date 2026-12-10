@@ -512,6 +512,35 @@ function loadOneBot() {
   return oneBotPromise;
 }
 
+// OneBot v11 的 HTTP POST 鉴权：Bearer / X-Signature(sha1=HMAC-SHA1) / ?access_token=
+// 不同实现端各选一种，这里全都认，任一命中即放行。
+function verifyOneBotAuth(req, raw, token, url) {
+  const crypto = require('crypto');
+  const bearer = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
+  if (bearer && bearer === token) return { ok: true, how: 'bearer' };
+
+  const sig = String(req.headers['x-signature'] || '').trim();
+  if (sig) {
+    const want = crypto.createHmac('sha1', token).update(raw).digest('hex');
+    if (sig === 'sha1=' + want || sig === 'sha256=' + crypto.createHmac('sha256', token).update(raw).digest('hex')) {
+      return { ok: true, how: 'hmac' };
+    }
+  }
+
+  const q = url && url.searchParams ? url.searchParams.get('access_token') : '';
+  if (q && q === token) return { ok: true, how: 'query' };
+
+  return {
+    ok: false,
+    seen: {
+      auth: bearer ? bearer.slice(0, 6) + '…' : '(none)',
+      sig: sig ? sig.slice(0, 12) + '…' : '(none)',
+      query: q ? q.slice(0, 6) + '…' : '(none)',
+      ua: String(req.headers['user-agent'] || '').slice(0, 40),
+    },
+  };
+}
+
 function readRawBody(req, limit = 1 << 20) {
   return new Promise((resolve, reject) => {
     let size = 0;
@@ -645,11 +674,17 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/onebot/event') {
       if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST' }).end(); return; }
       const token = process.env.ONEBOT_TOKEN || '';
-      if (token) {
-        const got = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
-        if (got !== token) { res.writeHead(401, { 'Content-Type': 'application/json' }).end('{"ok":false,"error":"unauthorized"}'); return; }
-      }
       const raw = await readRawBody(req);
+      // 鉴权：兼容 OneBot v11 的三种做法（Bearer / HMAC 签名 / 查询参数 access_token）
+      if (token) {
+        const verdict = verifyOneBotAuth(req, raw, token, url);
+        if (!verdict.ok) {
+          console.log('[onebot] reject:', JSON.stringify(verdict.seen));
+          res.writeHead(401, { 'Content-Type': 'application/json' }).end('{"ok":false,"error":"unauthorized"}');
+          return;
+        }
+        if (verdict.how !== 'bearer') console.log('[onebot] auth via', verdict.how);
+      }
       let event;
       try { event = JSON.parse(raw); } catch { res.writeHead(400).end('{"ok":false,"error":"bad json"}'); return; }
       // OneBot 实现端只要求 200/204，不必等算完
