@@ -55,10 +55,14 @@ node -v
 log "3/8 拉取代码到 $APP_DIR"
 id -u "$APP_USER" >/dev/null 2>&1 || useradd -r -m -d "/home/$APP_USER" -s /usr/sbin/nologin "$APP_USER"
 if [[ -d "$APP_DIR/.git" ]]; then
-  git -C "$APP_DIR" pull --ff-only
+  # 仓库属主是 $APP_USER，root 直接跑 git 会报 dubious ownership
+  git config --global --add safe.directory "$APP_DIR" 2>/dev/null || true
+  sudo -u "$APP_USER" git -C "$APP_DIR" pull --ff-only || \
+    git -C "$APP_DIR" pull --ff-only
 else
   mkdir -p "$APP_DIR"
   git clone --depth 1 "$REPO_URL" "$APP_DIR"
+  git config --global --add safe.directory "$APP_DIR" 2>/dev/null || true
 fi
 chown -R "$APP_USER:$APP_USER" "$APP_DIR"
 
