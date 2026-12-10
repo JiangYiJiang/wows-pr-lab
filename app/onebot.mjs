@@ -1,9 +1,9 @@
 /**
- * OneBot 11（NapCat / go-cqhttp 兼容）适配层
+ * OneBot 11（NeroNet / NapCat / go-cqhttp 兼容）适配层
  *
  * 与 worker/qq/handler.js 的区别：
  *   - 官方机器人是「腾讯把事件推给我」，必须验签（Ed25519）
- *   - NapCat 是「我主动收事件 + 主动调发送接口」，鉴权靠 Bearer Token
+ *   - 实现端是「我主动收事件 + 主动调发送接口」，鉴权靠 Bearer Token
  *
  * 复用：
  *   - worker/qq/format.js  消息排版（纯字符串函数）
@@ -32,7 +32,7 @@ const COMMANDS = new Set([
 const lastAt = new Map(); // group_id/user_id -> ts
 const seen = new Set(); // message_id 去重
 
-/** 收到事件后调用；不返回消息，直接调 NapCat 发送接口 */
+/** 收到事件后调用；不返回消息，直接调实现端的发送接口 */
 export async function handleOneBot(event, env, deps) {
   if (!event || event.post_type !== 'message') return { skipped: 'not-message' };
   if (event.message_type !== 'group' && event.message_type !== 'private') return { skipped: 'unsupported-type' };

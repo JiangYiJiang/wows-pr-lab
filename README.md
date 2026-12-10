@@ -72,19 +72,19 @@ npm run deploy
 ### 部署到自己的服务器（含机器人 + 卡片图）
 
 Workers 跑不了 `sharp`，所以 **`/card/player`（QQ 机器人回的战绩图）只在 Node 版可用**。
-一台干净的 Ubuntu 22.04/24.04（2 核 4G 起，NapCat 要 1.5–2G）上，一条命令装完：
+一台干净的 Ubuntu 22.04/24.04（2 核 4G 起，QQ 客户端 + 转换层要 1.5–2G）上，一条命令装完：
 
 ```bash
-sudo WG_APP_ID=<你的app_id> ./deploy/bootstrap.sh --domain pr.example.com --napcat
+sudo WG_APP_ID=<你的app_id> ./deploy/bootstrap.sh --domain pr.example.com --onebot
 ```
 
 脚本会做：装 Node 22 + 中文字体 → 拉代码 → `npm ci` → 写 `/etc/wows-pr.env`（自动生成 `ONEBOT_TOKEN`）→
-ufw 只放行 22/80/443（5173 仅对 Docker 网段开放）→ systemd 常驻 → Caddy 自动 HTTPS → 拉 NapCat 容器，
-并在最后跑一遍自检（`/api/meta` + 渲染一张卡）。
+ufw 只放行 22/80/443（5173 仅内网可达）→ systemd 常驻 → Caddy 自动 HTTPS →
+打印 OneBot 实现端的接入参数，并在最后跑一遍自检（`/api/meta` + 渲染一张卡）。
 
-不带 `--domain` 就只跑 IP:5173；不带 `--napcat` 就只部署站点。重复执行安全（会 `git pull` 后重启）。
+不带 `--domain` 就只跑 IP:5173；不带 `--onebot` 就只部署站点。重复执行安全（会 `git pull` 后重启）。
 
-详细步骤与排错见 [docs/napcat-deploy.md](./docs/napcat-deploy.md)。
+详细步骤与排错见 [docs/onebot-deploy.md](./docs/onebot-deploy.md)。
 
 > `*.workers.dev` 域名在国内被 DNS 污染，直连超时，必须绑自定义域。
 
@@ -262,14 +262,18 @@ w = MAXW · √(total / maxTotal)      MAXW = 430px
 
 本地不连 QQ 也能验证逻辑：`node tools/qq-selftest.mjs`（打桩 fetch，覆盖验签、回调校验、四条指令的排版与 URL 重发，共 34 项断言）。
 
-#### 方案 B：NapCat `/api/onebot/event`（免审核，小群自用）
+#### 方案 B：OneBot 11 `/api/onebot/event`（免审核，小群自用）
 
-不想过平台审核、也不需要域名时，可以改走 **NapCat**：服务器上跑一个真实 QQ 客户端，用 OneBot 11 协议把消息推给 `POST /api/onebot/event`，我们再调它的 `/send_group_msg` 回消息。
+不想过平台审核、也不需要域名时，可以改走 **OneBot 11 实现端**（推荐 [NeroNet](https://github.com/RinkaSK/NeroNet)）：服务器上跑一个真实 QQ 客户端，用 OneBot 11 协议把消息推给 `POST /api/onebot/event`，我们再调它的 `/send_group_msg` 回消息。
 
 - 复用同一套 `worker/qq/format.js`，所以两条指令的排版完全一致；
-- 鉴权换成 `Authorization: Bearer $ONEBOT_TOKEN`（NapCat 的 HTTP 上报 Secret 与它保持一致）；
+- 鉴权用 `Authorization: Bearer $ONEBOT_TOKEN`（实现端里的上报 Secret 与它保持一致）；
 - 只响应「@了机器人」或「以指令开头」的消息，同一群 3 秒限流、`message_id` 去重，避免刷屏；
-- **代价**：违反腾讯协议，账号可能被封，必须用小号。完整步骤见 [docs/napcat-deploy.md](./docs/napcat-deploy.md)。
+- 回的是**一张战绩卡片图**（`/card/player` 渲染），不是纯文字；
+- **代价**：违反腾讯协议，账号可能被封，必须用小号。完整步骤见 [docs/onebot-deploy.md](./docs/onebot-deploy.md)。
+
+> 老的 NapCat 镜像 2026-11-16 已从 Docker Hub 下架，网上教程大多失效；
+> 实现端的选择与现状见文档第 1 节。
 
 ## 接口一览
 
@@ -289,7 +293,7 @@ w = MAXW · √(total / maxTotal)      MAXW = 430px
 | 接口 | 作用 |
 |---|---|
 | `POST /api/qq/webhook` | QQ 官方平台回调（Ed25519 验签） |
-| `POST /api/onebot/event` | NapCat / OneBot 11 事件（Bearer Token，需 `ONEBOT_TOKEN`） |
+| `POST /api/onebot/event` | OneBot 11 事件（NeroNet 等实现端，Bearer Token，需 `ONEBOT_TOKEN`） |
 
 授权与快照（不返回业务数据）：
 

@@ -2,10 +2,10 @@
 # 一键部署脚本：把 wows-pr-lab 装到一台干净的 Ubuntu 22.04/24.04 上
 #
 #   sudo WG_APP_ID=xxxx ./bootstrap.sh                      # 只要站点（IP:5173）
-#   sudo WG_APP_ID=xxxx ./bootstrap.sh --napcat --site-url https://pr.example.com
+#   sudo WG_APP_ID=xxxx ./bootstrap.sh --onebot --site-url https://pr.example.com
 #                                                          # 只跑机器人，链接指向已有站点
 #   sudo WG_APP_ID=xxxx ./bootstrap.sh --domain pr.example.com   # + Caddy 自动 HTTPS
-#   sudo WG_APP_ID=xxxx ./bootstrap.sh --domain pr.example.com --napcat
+#   sudo WG_APP_ID=xxxx ./bootstrap.sh --domain pr.example.com --onebot
 #
 # 重复执行是安全的：会 git pull、重装依赖、重启服务。
 
@@ -13,7 +13,7 @@ set -euo pipefail
 
 DOMAIN=""
 SITE_URL=""
-WITH_NAPCAT=0
+WITH_ONEBOT=0
 REPO_URL="https://github.com/JiangYiJiang/wows-pr-lab.git"
 APP_DIR="/opt/wows-pr"
 APP_USER="wows"
@@ -24,7 +24,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --domain) DOMAIN="${2:-}"; shift 2 ;;
     --site-url) SITE_URL="${2:-}"; shift 2 ;;
-    --napcat) WITH_NAPCAT=1; shift ;;
+    --onebot) WITH_ONEBOT=1; shift ;;
     --repo) REPO_URL="${2:-}"; shift 2 ;;
     --dir) APP_DIR="${2:-}"; shift 2 ;;
     -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
@@ -85,7 +85,7 @@ EOF
   [[ -z "$DOMAIN" && -n "$SITE_URL" ]] && echo "ONEBOT_SITE_ORIGIN=$SITE_URL" >>"$ENV_FILE"
   chmod 600 "$ENV_FILE"
   chown root:"$APP_USER" "$ENV_FILE"
-  echo "已生成 ONEBOT_TOKEN=$TOKEN（NapCat 里要用同一个）"
+  echo "已生成 ONEBOT_TOKEN=$TOKEN（实现端里要填同一个）"
 fi
 
 log "6/8 防火墙：只放行 22/80/443，5173 仅对内网开放"
@@ -143,50 +143,14 @@ else
   log "8/8 跳过 Caddy（没给 --domain）"
 fi
 
-if [[ "$WITH_NAPCAT" -eq 1 ]]; then
-  log "附加：安装 Docker 并启动 NapCat"
-  if ! command -v docker >/dev/null; then
-    # 国内直连 get.docker.com 常被 reset，优先走发行版仓库（腾讯/阿里镜像秒下）
-    if ! apt-get install -y -qq docker.io docker-compose-v2 >/dev/null 2>&1; then
-      apt-get install -y -qq docker.io docker-compose >/dev/null 2>&1 || true
-    fi
-    if ! command -v docker >/dev/null; then
-      curl -fsSL --connect-timeout 20 https://get.docker.com | sh >/dev/null \
-        || curl -fsSL --connect-timeout 20 https://get.docker.com | sh -s -- --mirror Aliyun >/dev/null \
-        || die "Docker 装不上：手动执行 apt install -y docker.io docker-compose-v2 后重跑本脚本"
-    fi
-  fi
-  systemctl enable --now docker >/dev/null 2>&1 || true
-
-  # 镜像加速：只在没配过时写，避免覆盖用户自己的设置
-  if [[ ! -f /etc/docker/daemon.json ]]; then
-    mkdir -p /etc/docker
-    cat >/etc/docker/daemon.json <<'JSON'
-{
-  "registry-mirrors": [
-    "https://docker.m.daocloud.io",
-    "https://docker.1ms.run",
-    "https://dockerproxy.net"
-  ]
-}
-JSON
-    systemctl restart docker >/dev/null 2>&1 || true
-  fi
-
-  mkdir -p "$APP_DIR/deploy/napcat/data"
-  chown -R 1000:1000 "$APP_DIR/deploy/napcat/data"
-  if docker compose version >/dev/null 2>&1; then
-    ( cd "$APP_DIR/deploy/napcat" && docker compose up -d )
-  else
-    ( cd "$APP_DIR/deploy/napcat" && docker-compose up -d )
-  fi
-  echo
-  echo "NapCat 已启动。扫码方式："
-  echo "  ssh -L 6099:127.0.0.1:6099 root@<本机IP>"
-  echo "  浏览器打开 http://127.0.0.1:6099"
-  echo "  WebUI token： docker compose -f $APP_DIR/deploy/napcat/docker-compose.yml logs napcat | grep -i token"
+if [[ "$WITH_ONEBOT" -eq 1 ]]; then
+  log "附加：准备 OneBot 实现端（NeroNet）"
+  # 旧的 NapCat 镜像 2026-11-16 已从 Docker Hub 删除，这里不再拉镜像，
+  # 只装依赖并打印接入参数；实现端按 docs/onebot-deploy.md 第 4 节安装。
+  apt-get install -y -qq xvfb x11vnc >/dev/null 2>&1 || true
+  echo "  已装 xvfb / x11vnc（QQ 客户端是 GUI 程序，需要虚拟显示）"
+  echo "  接下来按 docs/onebot-deploy.md 第 4 节安装 NeroNet 并扫码登录小号。"
 fi
-
 cat <<EOF
 
 ────────────────────────────────────────────
@@ -200,9 +164,9 @@ $( [[ -n "$DOMAIN" ]] && echo "  对外访问     https://$DOMAIN" )
 
 还要去做：
   1. 如填了 --domain，把域名 A 记录指向本机 IP（Cloudflare 记得先关小云朵，拿到证书再打开）
-  2. NapCat：WebUI 里扫码登录小号 → 网络配置加「HTTP 服务器 3000」和
-     「HTTP 上报 http://host.docker.internal:5173/api/onebot/event」
-     两处 Token 都填 $ENV_FILE 里的 ONEBOT_TOKEN
+  2. OneBot 实现端（NeroNet）：装好并扫码登录小号后，网络配置里加
+     「HTTP 服务 127.0.0.1:3000」和「HTTP 上报 http://127.0.0.1:5173/api/onebot/event」
+     两处 Secret 都填 $ENV_FILE 里的 ONEBOT_TOKEN
   3. 群里发 /pr 昵称 试一下
 ────────────────────────────────────────────
 EOF

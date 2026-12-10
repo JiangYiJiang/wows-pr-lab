@@ -1,8 +1,8 @@
-﻿'use strict';
+'use strict';
 /**
  * 战绩卡片渲染：SVG -> PNG（sharp/librsvg，不需要 Chromium）
  *
- * 为什么不用 puppeteer：服务器只有 4G，NapCat 已经吃掉 ~2G，
+ * 为什么不用 puppeteer：服务器只有 4G，QQ 客户端 + 转换层已经吃掉 ~2G，
  * 再跑一个 Chromium 容易 OOM；librsvg 渲染 900px 卡片只要几十毫秒、几十 MB。
  *
  * 代价：没有浏览器排版能力，布局全部手写坐标，字体依赖系统里装中文字体

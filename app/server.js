@@ -652,7 +652,7 @@ const server = http.createServer(async (req, res) => {
       const raw = await readRawBody(req);
       let event;
       try { event = JSON.parse(raw); } catch { res.writeHead(400).end('{"ok":false,"error":"bad json"}'); return; }
-      // NapCat 只要求 200/204，不必等算完
+      // OneBot 实现端只要求 200/204，不必等算完
       res.writeHead(204).end();
       const { handleOneBot } = await loadOneBot();
       const envShim = {
