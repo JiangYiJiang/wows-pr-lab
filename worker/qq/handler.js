@@ -139,13 +139,13 @@ async function run(text, env, deps, ip, origin) {
   }
 
   if (cmd === 'valuation') {
-    if (!rest) return '用法：/估值 昵称';
+    if (!rest) return '用法：wws 估值 昵称';
     return valuationText(await deps.queryValuation(rest, env, ip, origin, null, null), origin);
   }
 
   if (cmd === 'pk') {
     const parts = splitPair(rest);
-    if (parts.length < 2) return '用法：/pk 玩家A 玩家B';
+    if (parts.length < 2) return '用法：wws pk 玩家A 玩家B';
     return pkText(await deps.queryPk(parts[0], parts[1], null, env, ip, origin), parts[0], parts[1], origin);
   }
 
@@ -161,6 +161,15 @@ export function parse(input) {
   const sp = s.search(/\s/);
   const head = (sp < 0 ? s : s.slice(0, sp)).toLowerCase();
   const rest = sp < 0 ? '' : s.slice(sp + 1).trim();
+
+  // 主触发词：wws <昵称>，与 kokomi / yuyuko 的习惯保持一致
+  if (head === 'wws' || head === 'wwsbot') {
+    if (!rest) return { cmd: 'help', rest: '' };
+    const sp2 = rest.search(/\s/);
+    const sub = (sp2 < 0 ? rest : rest.slice(0, sp2)).toLowerCase();
+    if (ALIAS[sub]) return { cmd: ALIAS[sub], rest: sp2 < 0 ? '' : rest.slice(sp2 + 1).trim() };
+    return { cmd: 'player', rest };
+  }
 
   if (ALIAS[head]) return { cmd: ALIAS[head], rest };
   return { cmd: 'player', rest: s };

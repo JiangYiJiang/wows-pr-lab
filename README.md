@@ -233,16 +233,16 @@ w = MAXW · √(total / maxTotal)      MAXW = 430px
 
 ### QQ 机器人 `/api/qq/webhook`
 
-把站内几个查询搬进 QQ 群：@机器人 发一条指令，它就回一段文本结果。走 **QQ 官方机器人平台**（q.qq.com）的 Webhook 模式，挂在同一个 Worker 上，不需要常驻机器，也不会因为协议端被封号。
+把站内几个查询搬进 QQ 群：发一条 `wws 昵称`，它就回一段文本结果（触发词与 kokomi / yuyuko 那两个机器人一致）。走 **QQ 官方机器人平台**（q.qq.com）的 Webhook 模式，挂在同一个 Worker 上，不需要常驻机器，也不会因为协议端被封号。
 
 | 指令 | 作用 | 等价网页 |
 |---|---|---|
-| `/pr 昵称` | 评级 T 分与七维 | `/?q=昵称` |
-| `/估值 昵称` | 港区资产估值 | `/valuation?q=昵称` |
-| `/pk A B` | 两位玩家对比 | `/pk?a=A&b=B` |
-| `/帮助` | 指令列表 | — |
+| `wws 昵称` | 评级 T 分与七维 | `/?q=昵称` |
+| `wws 估值 昵称` | 港区资产估值 | `/valuation?q=昵称` |
+| `wws pk A B` | 两位玩家对比 | `/pk?a=A&b=B` |
+| `wws 帮助` | 指令列表 | — |
 
-直接 @机器人 喊一个昵称、不带斜杠，默认按 `/pr` 处理；全角斜杠 `／` 与大小写都认。
+直接 @机器人 喊一个昵称（不带 `wws`）也按评级处理；旧写法 `/pr`、`/估值`、`/pk`、`/帮助` 与 `查询`、`估值`、`pk` 等中文别名仍然可用。
 
 #### 实现要点
 
@@ -262,7 +262,7 @@ w = MAXW · √(total / maxTotal)      MAXW = 430px
    npx wrangler deploy
    ```
 3. 在平台「开发设置 → 回调地址」填 `https://pr.wows-tool.top/api/qq/webhook`，勾选群聊与单聊的 `@` 消息事件；
-4. 把机器人拉进沙箱群，@它 发 `/帮助` 试一下。
+4. 把机器人拉进沙箱群，发 `wws 帮助` 试一下。
 
 本地不连 QQ 也能验证逻辑：`node tools/qq-selftest.mjs`（打桩 fetch，覆盖验签、回调校验、四条指令的排版与 URL 重发，共 34 项断言）。
 
@@ -270,7 +270,7 @@ w = MAXW · √(total / maxTotal)      MAXW = 430px
 
 不想过平台审核、也不需要域名时，可以改走 **OneBot 11 实现端**（推荐 [NeroNet](https://github.com/RinkaSK/NeroNet)）：服务器上跑一个真实 QQ 客户端，用 OneBot 11 协议把消息推给 `POST /api/onebot/event`，我们再调它的 `/send_group_msg` 回消息。
 
-- 复用同一套 `worker/qq/format.js`，所以两条指令的排版完全一致；
+- 复用同一套 `worker/qq/format.js`，所以 QQ 与 OneBot 两条通道的排版完全一致；
 - 鉴权用 `Authorization: Bearer $ONEBOT_TOKEN`（实现端里的上报 Secret 与它保持一致）；
 - 只响应「@了机器人」或「以指令开头」的消息，同一群 3 秒限流、`message_id` 去重，避免刷屏；
 - 回的是**一张战绩卡片图**（`/card/player` 渲染），不是纯文字；

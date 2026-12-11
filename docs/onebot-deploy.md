@@ -157,12 +157,12 @@ sudo docker exec -u root neronet pkill -f "app/index.mjs gateway"
 curl -s -X POST localhost:5173/api/onebot/event \
   -H 'Content-Type: application/json' -H "Authorization: Bearer $ONEBOT_TOKEN" \
   -d '{"post_type":"message","message_type":"group","group_id":1,"user_id":2,
-       "raw_message":"/pr JiangYi_HuaiXi","message_id":123,"sender":{"nickname":"t"}}'
+       "raw_message":"wws JiangYi_HuaiXi","message_id":123,"sender":{"nickname":"t"}}'
 ```
 
 返回 `204`，并且实现端那边应该收到一条 `send_group_msg`。
 
-真实环境：群里发 `/pr 昵称`（或直接 @ 机器人 + 昵称），应回一张战绩卡片图。
+真实环境：群里发 `wws 昵称`（或直接 @ 机器人 + 昵称），应回一张战绩卡片图。
 
 ## 6. 保活与备份
 

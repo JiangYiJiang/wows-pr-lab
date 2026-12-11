@@ -31,12 +31,11 @@ function link(url) {
 
 export function helpText(origin) {
   return [
-    '可用命令（@我 + 下面任一条）：',
-    '/pr 昵称        评级 T 分与七维',
-    '/估值 昵称      港区资产估值',
-    '/pk A B         两个玩家对比',
-    '/帮助           就是这条',
-    '也可以直接 @我 喊昵称，默认查 /pr',
+    'wws 昵称          评级 T 分与七维',
+    'wws 估值 昵称     港区资产估值',
+    'wws pk A B        两个玩家对比',
+    'wws 帮助          就是这条',
+    '直接 @我 喊昵称也行，默认查评级',
     '',
     `网页版：${origin || 'https://pr.wows-tool.top'}`,
   ].join('\n');

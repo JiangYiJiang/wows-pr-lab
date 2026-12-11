@@ -21,6 +21,7 @@ const MAX_LEN = 1200;
 const DEFAULT_API = 'http://127.0.0.1:3000';
 
 const COMMANDS = new Set([
+  'wws', 'wwsbot',
   'pr', '查询', '评级', 'rating', 'ps',
   '估值', '估价', '资产', 'zd', 'valuation',
   'pk', 'vs', '对比', 'compare',
@@ -151,7 +152,7 @@ async function run(text, env, deps, origin) {
   if (!cmd || cmd === 'help') return { text: helpText(origin) };
 
   if (cmd === 'player') {
-    if (!rest) return { text: '用法：/pr 昵称（也可以 @我 直接喊昵称）' };
+    if (!rest) return { text: '用法：wws 昵称（也可以 @我 直接喊昵称）' };
     const payload = await deps.queryPlayer(rest, null);
     const text = playerText(payload, origin);
     // 有渲染器就发图片，失败/没装就退回文字
@@ -167,13 +168,13 @@ async function run(text, env, deps, origin) {
   }
 
   if (cmd === 'valuation') {
-    if (!rest) return { text: '用法：/估值 昵称' };
+    if (!rest) return { text: '用法：wws 估值 昵称' };
     return { text: valuationText(await deps.queryValuation(rest), origin) };
   }
 
   if (cmd === 'pk') {
     const parts = splitPair(rest);
-    if (parts.length < 2) return { text: '用法：/pk 玩家A 玩家B' };
+    if (parts.length < 2) return { text: '用法：wws pk 玩家A 玩家B' };
     return { text: pkText(await deps.queryPk(parts[0], parts[1], null), parts[0], parts[1], origin) };
   }
 

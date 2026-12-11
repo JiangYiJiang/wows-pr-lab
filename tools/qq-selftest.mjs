@@ -197,9 +197,9 @@ async function fire(content, depsOverride) {
 }
 
 {
-  const r = await fire('/帮助');
-  console.log('--- /帮助 输出 ---\n' + r.send.body.content + '\n----------------');
-  check('/帮助 列出三条命令', ['/pr', '/估值', '/pk'].every((s) => r.send.body.content.includes(s)));
+  const r = await fire('wws 帮助');
+  console.log('--- wws 帮助 输出 ---\n' + r.send.body.content + '\n----------------');
+  check('wws 帮助 列出三条命令', ['wws 昵称', 'wws 估值', 'wws pk'].every((s) => r.send.body.content.includes(s)));
 }
 
 {
@@ -260,6 +260,11 @@ check('裸昵称', parse('SomeName').cmd === 'player' && parse('SomeName').rest 
 check('空串', parse('   ').cmd === '');
 check('pk 双人', splitPair('A B').length === 2 && splitPair('A vs B')[1] === 'B');
 check('中文分隔', JSON.stringify(splitPair('甲、乙')) === JSON.stringify(['甲', '乙']));
+check('wws 昵称', JSON.stringify(parse('wws 张三')) === JSON.stringify({ cmd: 'player', rest: '张三' }));
+check('wws 估值 昵称', JSON.stringify(parse('wws 估值 张三')) === JSON.stringify({ cmd: 'valuation', rest: '张三' }));
+check('wws pk A B', JSON.stringify(parse('wws pk A B')) === JSON.stringify({ cmd: 'pk', rest: 'A B' }));
+check('wws 单独出现 → 帮助', parse('wws').cmd === 'help');
+check('wws 带空格前缀', parse('  wws  张三  ').rest === '张三');
 
 console.log(`\n合计：${pass} 通过，${fail} 失败`);
 process.exit(fail ? 1 : 0);
