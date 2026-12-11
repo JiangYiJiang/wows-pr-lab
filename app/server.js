@@ -190,21 +190,51 @@ function parseWeights(raw) {
   return out;
 }
 
+/**
+ * 给单个 WG 请求加「软超时 + 吞错」：腾讯云到 api.worldofwarships.asia 的链路时不时
+ * 单个接口卡到 10 秒以上甚至直接 fetch failed，不能让一个接口拖垮整张卡片。
+ * 超时或失败一律返回 null，由调用方决定降级还是报错。
+ */
+function capped(promise, ms) {
+  let timer;
+  const guard = new Promise((resolve) => { timer = setTimeout(() => resolve(null), ms); });
+  return Promise.race([promise, guard])
+    .catch(() => null)
+    .finally(() => clearTimeout(timer));
+}
+
+/** 账号接口没回来时，用单船战绩拼一个够用的 info，卡片先能出总数 */
+function synthInfo(id, rows) {
+  const sum = (k) => rows.reduce((a, r) => a + (r[k] || 0), 0);
+  const pvp = {
+    battles: sum('b'), wins: sum('wins'), damage_dealt: sum('dmg'), frags: sum('frags'),
+    xp: sum('xp'), survived_battles: sum('surv'),
+    capture_points: sum('cap'), damage_scouting: sum('scout'),
+  };
+  return {
+    account_id: id,
+    created_at: 0,
+    last_battle_time: rows.reduce((a, r) => Math.max(a, r.lastBattle || 0), 0),
+    statistics: { battles: pvp.battles, pvp },
+    partial: true,
+  };
+}
+
 /** 原始战绩（与权重无关，缓存 10 分钟），单船详情页复用 */
 async function fetchRaw(id) {
   const hit = rawCache.get(id);
   if (hit && Date.now() - hit.t < 10 * 60 * 1000) return hit;
 
-  // 这两个接口互不依赖，并发发出去；串行时多花一整轮往返（线上约 2 秒）
+  // 这两个接口互不依赖，并发发出去；串行时多花一整轮往返（线上约 2 秒）。
+  // 各自独立限时：account/info 很小但偶发卡死，6 秒没回就用单船战绩兜底。
   const [infoMap, st] = await Promise.all([
-    api('account/info', { account_id: id }),
-    api('ships/stats', { account_id: id }),
+    capped(api('account/info', { account_id: id }, 0), 6000),
+    capped(api('ships/stats', { account_id: id }, 0), 12000),
   ]);
-  const info = infoMap[id];
-  if (!info) return null;
+  const info = (infoMap && infoMap[id]) || null;
   // 注意：WG 的 ships/stats 只返回 pvp 汇总，没有 pvp_solo/div2/div3 拆分
   // （account/info 也只给 battles/distance/pvp），所以卡片不做「战斗类型」分表。
-  const rows = (st[id] || []).map((s) => {
+  const rows = (((st && st[id]) || [])).map((s) => {
     const p = s.pvp || {};
     return {
       sid: s.ship_id, b: p.battles || 0, dmg: p.damage_dealt || 0, frags: p.frags || 0,
@@ -216,7 +246,12 @@ async function fetchRaw(id) {
     };
   }).filter((s) => s.b > 0);
 
-  const raw = { t: Date.now(), info, rows };
+  // 两边都拿不到才算真失败（账号不存在 / 隐藏战绩且统计接口也没回）
+  if (!info && rows.length === 0) {
+    if (!infoMap && !st) throw new Error('战绩接口超时，请稍后重试');
+    return null;
+  }
+  const raw = { t: Date.now(), info: info || synthInfo(id, rows), rows };
   rawCache.set(id, raw);
   if (rawCache.size > 50) rawCache.clear();
   return raw;
