@@ -333,8 +333,8 @@ async function computePlayer(q, weights) {
   };
 }
 
-const FRESH_MS = 10 * 60 * 1000;      // 10 分钟内直接命中
-const STALE_MS = 6 * 3600 * 1000;     // 10 分钟~6 小时：先给旧数据、后台顺手刷新（WG 算一次要 10 秒，别让群里反复等）
+const FRESH_MS = Number(process.env.WOWS_FRESH_MS || 10 * 60 * 1000);   // 10 分钟内直接命中
+const STALE_MS = Number(process.env.WOWS_STALE_MS || 6 * 3600 * 1000);  // 10 分钟~6 小时：网页先给旧数据、后台刷新
 const inflight = new Map();       // cacheKey -> Promise，同一玩家并发只打一次 WG
 
 async function queryPlayer(q, weights, ip) {
@@ -344,15 +344,21 @@ async function queryPlayer(q, weights, ip) {
     const age = Date.now() - hit.t;
     if (age < FRESH_MS) return hit.payload;
     if (age < STALE_MS) {
-      // 先回旧的，后台悄悄刷新，别让人干等第二趟
-      if (!hit.refreshing) {
+      // 起一次后台刷新（同一个 key 只跑一份）
+      if (!hit.pending) {
         hit.refreshing = true;
-        computePlayer(q, weights)
-          .then((p) => { if (p && p.ok) cache.set(cacheKey, { t: Date.now(), payload: p }); })
-          .catch(() => {})
-          .finally(() => { hit.refreshing = false; });
+        hit.pending = computePlayer(q, weights)
+          .then((p) => { if (p && p.ok) cache.set(cacheKey, { t: Date.now(), payload: p }); return p; })
+          .catch(() => null)
+          .finally(() => { hit.refreshing = false; hit.pending = null; });
       }
-      return hit.payload;
+      // 机器人（ip 为 null）不能把两小时前的旧数据当最新发出去：宁可等这一趟刷新，
+      // 前面已经回过「正在查询，稍等…」了。网页端仍先给旧数据，保证秒开。
+      if (ip == null) {
+        const fresh = await hit.pending;
+        if (fresh && fresh.ok) return fresh;
+      }
+      return { ...hit.payload, stale: true, ageMs: age };
     }
   }
 
@@ -789,10 +795,10 @@ const server = http.createServer(async (req, res) => {
         ONEBOT_SITE_ORIGIN: process.env.ONEBOT_SITE_ORIGIN || process.env.QQ_SITE_ORIGIN || url.origin,
       };
       const deps = {
-        queryPlayer: (q, weights) => queryPlayer(q, weights, 'onebot'),
-        queryShip: (q, sid, weights) => queryShip(q, sid, weights, 'onebot'),
-        queryPk: (qa, qb, weights) => queryPk(qa, qb, weights, 'onebot'),
-        queryValuation: (q) => queryValuation(q, 'onebot'),
+        queryPlayer: (q, weights) => queryPlayer(q, weights, null),
+        queryShip: (q, sid, weights) => queryShip(q, sid, weights, null),
+        queryPk: (qa, qb, weights) => queryPk(qa, qb, weights, null),
+        queryValuation: (q) => queryValuation(q, null),
         renderCard: (payload, origin) => renderPlayerCardPng(payload, origin || url.origin),
       };
       handleOneBot(event, envShim, deps)
@@ -820,10 +826,10 @@ const server = http.createServer(async (req, res) => {
         QQ_SITE_ORIGIN: process.env.QQ_SITE_ORIGIN || url.origin,
       };
       const deps = {
-        queryPlayer: (q, weights) => queryPlayer(q, weights, 'qq'),
-        queryShip: (q, sid, weights) => queryShip(q, sid, weights, 'qq'),
-        queryPk: (qa, qb, weights) => queryPk(qa, qb, weights, 'qq'),
-        queryValuation: (q, env, ip, origin, tok, shareOn) => queryValuation(q, ip, tok, shareOn),
+        queryPlayer: (q, weights) => queryPlayer(q, weights, null),
+        queryShip: (q, sid, weights) => queryShip(q, sid, weights, null),
+        queryPk: (qa, qb, weights) => queryPk(qa, qb, weights, null),
+        queryValuation: (q, env, ip, origin, tok, shareOn) => queryValuation(q, null, tok, shareOn),
       };
       // handler 需要 waitUntil 才能在 5 秒内先 ACK、再后台算分
       const ctxShim = { waitUntil: (p) => { Promise.resolve(p).catch(() => {}); } };
