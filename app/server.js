@@ -812,9 +812,14 @@ const server = http.createServer(async (req, res) => {
       let dest = to + (to.indexOf('?') >= 0 ? '&' : '?') + 'auth=ok';
       // 用 account_id 回跳：昵称可能是中文，WG 的 account/list 搜不了中文
       if (cb.accountId && to.indexOf('q=') < 0) dest += '&q=' + cb.accountId;
+      // 授权即默认同意平台保存港口快照：机器人没有浏览器会话，只能靠快照拿到港内船池；
+      // 已经显式选过「不公开」的尊重原选择
+      const curShare = portAuth.readCookie(req.headers.cookie, portAuth.COOKIE_SHARE);
+      const cookies = [portAuth.cookieHeader(cookie, maxAge, secure), portAuth.redirectCookie('', secure)];
+      if (curShare !== '0') cookies.push(portAuth.shareCookie(true, maxAge, secure));
       res.writeHead(302, {
         Location: dest,
-        'Set-Cookie': [portAuth.cookieHeader(cookie, maxAge, secure), portAuth.redirectCookie('', secure)],
+        'Set-Cookie': cookies,
         'Cache-Control': 'no-store',
       });
       res.end();

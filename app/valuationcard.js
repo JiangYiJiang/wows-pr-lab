@@ -97,10 +97,19 @@ function valuationCardSvg(d, opt = {}) {
   const cy = 214;
   body.push('<text x="' + cx + '" y="' + cy + '" fill="' + C.dim2 + '" font-size="' + F.note + '">' +
     '按 1 达布隆 = 1 钢铁 = 2 研发点 = 10 煤炭 = 1500 银币 折算</text>');
+  const src = String(d.source || '');
+  const snapAt = Number(d.snapshotAt || auth.snapshotAt || 0);
+  const authorized = src === 'official-port' || src === 'official-snapshot' || auth.authorized === true;
+  const isPort = src === 'official-port';
+  const authTxt = !authorized
+    ? '未授权 · 仅出击过的船'
+    : (isPort
+      ? '已授权 · 港口实时数据'
+      : '已授权 · 港口快照' + (snapAt ? ' ' + fmtDate(snapAt * 1000).slice(5, 10) : ''));
   const authX = cx + 600;
   body.push('<text x="' + authX + '" y="' + cy + '" fill="' + C.dim2 + '" font-size="' + F.note + '">授权状态</text>');
-  body.push('<text x="' + (authX + 78) + '" y="' + cy + '" fill="' + (auth.authorized ? '#51cf66' : C.gold) +
-    '" font-size="' + F.note + '" font-weight="700">' + (auth.authorized ? '已授权' : '未授权') + '</text>');
+  body.push('<text x="' + (authX + 78) + '" y="' + cy + '" fill="' + (authorized ? '#51cf66' : C.gold) +
+    '" font-size="' + F.note + '" font-weight="700">' + authTxt + '</text>');
 
   /* 右上角扫码授权 */
   const authUrl = AUTH_BASE + encodeURIComponent('/valuation?q=' + encodeURIComponent(name));
