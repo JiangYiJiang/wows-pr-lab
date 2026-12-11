@@ -311,6 +311,33 @@ async function run(text, env, deps, origin, ctx = {}) {
     return { text };
   }
 
+  if (cmd === 'vpk') {
+    const parts = splitPair(rest);
+    if (parts.length < 2) return { text: '要比谁和谁？用法：wws vpk 甲 乙' };
+    const ta = resolveTarget(parts[0], ctx);
+    if (ta.error) return { text: ta.error };
+    const tb = resolveTarget(parts[1], ctx);
+    if (tb.error) return { text: tb.error };
+    const [va, vb] = await Promise.all([
+      deps.queryValuation(String(ta.id || ta.nick)),
+      deps.queryValuation(String(tb.id || tb.nick)),
+    ]);
+    if (!va || !va.ok) return { text: 'A 那边查不到：' + ((va && va.error) || '未知错误') };
+    if (!vb || !vb.ok) return { text: 'B 那边查不到：' + ((vb && vb.error) || '未知错误') };
+    if (va.player && vb.player && String(va.player.id) === String(vb.player.id)) {
+      return { text: '这两边是同一个人，换一个再来' };
+    }
+    if (deps.renderVpk) {
+      try {
+        const png = await deps.renderVpk(va, vb);
+        if (png && png.length) return { text: '港口估值 PK：' + (va.player.name || '') + ' vs ' + (vb.player.name || ''), image: png };
+      } catch (e) {
+        console.error('[onebot] render vpk card failed:', e && e.message);
+      }
+    }
+    return { text: '估值 PK 出图失败，稍后再试' };
+  }
+
   if (cmd === 'pk') {
     const parts = splitPair(rest);
     if (parts.length < 2) return { text: '你要和滚母pk吗' };

@@ -300,6 +300,7 @@ function chartSvg(ships, key, opts) {
   const minFont = (opts && opts.minFont) || MIN_FONT;
   const minPct = (opts && opts.minPct) || MIN_PCT;
   const maxFont = (opts && opts.maxFont) || 34;
+  const showLabels = !(opts && opts.labels === false);
   const cfg = CHARTS.find((c) => c.key === key);
   if (!cfg) throw new Error('未知的图表类型：' + key);
 
@@ -337,7 +338,7 @@ function chartSvg(ships, key, opts) {
       }
     }
 
-    const pole = poleOfInaccessibility(group.polygon);
+    const pole = showLabels ? poleOfInaccessibility(group.polygon) : { p: [CX, CY], r: 0 };
     const rEq = Math.sqrt((pct / 100) * R * R);
     const gr = Math.max(3, Math.min(pole.r, rEq));
     const gname = String(group.data.name);
@@ -352,7 +353,7 @@ function chartSvg(ships, key, opts) {
     lp = pullInsideCircle(lp, hw / 2, hh / 2);
     const halo = ' stroke="#0a111d" stroke-opacity=".55" paint-order="stroke"';
 
-    labels.push(
+    if (showLabels) labels.push(
       '<text x="' + lp[0].toFixed(1) + '" y="' + (lp[1] - (showPct ? fs0 * 0.34 : 0)).toFixed(1) +
       '" text-anchor="middle" dominant-baseline="middle" fill="#ffffff"' +
       ' stroke-width="' + (fs0 * 0.16).toFixed(1) + '"' + halo +

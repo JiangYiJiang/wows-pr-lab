@@ -199,7 +199,7 @@ async function fire(content, depsOverride) {
 {
   const r = await fire('wws 帮助');
   console.log('--- wws 帮助 输出 ---\n' + r.send.body.content + '\n----------------');
-  check('wws 帮助 列出三条命令', ['wws 昵称', 'wws 估值', 'wws pk'].every((s) => r.send.body.content.includes(s)));
+  check('wws 帮助 列出四条命令', ['wws 昵称', 'wws value', 'wws vpk', 'wws pk'].every((s) => r.send.body.content.includes(s)));
 }
 
 {

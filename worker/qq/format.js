@@ -32,7 +32,8 @@ function link(url) {
 export function helpText(origin, opts = {}) {
   const lines = [
     'wws 昵称          评级 T 分与七维',
-    'wws 估值 昵称     港区资产估值',
+    'wws value 昵称    港区资产估值',
+    'wws vpk 甲 乙     港区估值 PK（两张圆按面积比大小）',
     'wws pk A B        两个玩家对比',
     'wws bind asia 昵称  绑定你的账号',
     'wws me            查自己绑定的账号',

@@ -18,6 +18,7 @@ const snapshot = require('./snapshot');
 const { playerCardSvg, renderPng: renderCardPng } = require('./card');
 const { pkCardSvg } = require('./pkcard');
 const { valuationCardSvg } = require('./valuationcard');
+const { valPkCardSvg } = require('./valpkcard');
 
 /** 卡片渲染：结果按玩家名缓存 5 分钟，避免群里刷屏时反复渲染 */
 const cardCache = new Map();
@@ -71,6 +72,18 @@ async function renderValCardPng(payload) {
   const png = await renderCardPng(svg);
   valCardCache.set(key, { png, at: Date.now() });
   if (valCardCache.size > 60) valCardCache.delete(valCardCache.keys().next().value);
+  return png;
+}
+
+const vpkCardCache = new Map();
+async function renderVpkCardPng(va, vb) {
+  const key = [va.player && va.player.name, va.summary && va.summary.total, vb.player && vb.player.name, vb.summary && vb.summary.total].join('|');
+  const hit = vpkCardCache.get(key);
+  if (hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.png;
+  const svg = valPkCardSvg(va, vb, { queriedAt: Date.now() });
+  const png = await renderCardPng(svg);
+  vpkCardCache.set(key, { png, at: Date.now() });
+  if (vpkCardCache.size > 60) vpkCardCache.delete(vpkCardCache.keys().next().value);
   return png;
 }
 
@@ -894,6 +907,7 @@ const server = http.createServer(async (req, res) => {
         renderCard: (payload, origin) => renderPlayerCardPng(payload, origin || url.origin),
         renderPk: (payload) => renderPkCardPng(payload),
         renderVal: (payload) => renderValCardPng(payload),
+        renderVpk: (va, vb) => renderVpkCardPng(va, vb),
         // 绑定用：昵称 → { id, name }
         resolve: (q) => lookup(q),
       };
@@ -979,6 +993,39 @@ const server = http.createServer(async (req, res) => {
       }
       return;
     }
+    if (url.pathname === '/card/vpk' || url.pathname === '/card/vpk.png') {
+      if (!APP_ID) { res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify({ ok: false, error: '服务端未配置 WG_APP_ID' })); return; }
+      const qa = (url.searchParams.get('a') || '').trim();
+      const qb = (url.searchParams.get('b') || '').trim();
+      if (!qa || !qb) { res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify({ ok: false, error: '缺少 a / b 参数' })); return; }
+      const va = await queryValuation(qa);
+      if (!va || !va.ok) {
+        res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: 'A 查询失败：' + ((va && va.error) || '未知错误') }));
+        return;
+      }
+      const vb = await queryValuation(qb);
+      if (!vb || !vb.ok) {
+        res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: 'B 查询失败：' + ((vb && vb.error) || '未知错误') }));
+        return;
+      }
+      if (String(va.player && va.player.id) === String(vb.player && vb.player.id)) {
+        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: '两边的玩家是同一个人，换一个再来' }));
+        return;
+      }
+      try {
+        const png = await renderVpkCardPng(va, vb);
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=300' });
+        res.end(png);
+      } catch (e) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: '卡片渲染失败：' + ((e && e.message) || e) }));
+      }
+      return;
+    }
+
     if (url.pathname === '/card/val' || url.pathname === '/card/val.png') {
       if (!APP_ID) { res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify({ ok: false, error: '服务端未配置 WG_APP_ID' })); return; }
       const q = (url.searchParams.get('q') || '').trim();

@@ -238,7 +238,8 @@ w = MAXW · √(total / maxTotal)      MAXW = 430px
 | 指令 | 作用 | 等价网页 |
 |---|---|---|
 | `wws 昵称` | 评级 T 分与七维 | `/?q=昵称` |
-| `wws 估值 昵称` | 港区资产估值 | `/valuation?q=昵称` |
+| `wws value 昵称` | 港区资产估值 | `/valuation?q=昵称` |
+| `wws vpk A B` | 港区估值 PK | `/vpk?a=A&b=B` |
 | `wws pk A B` | 两位玩家对比 | `/pk?a=A&b=B` |
 | `wws bind asia 昵称` | 把这个 QQ 号绑定到游戏账号 | — |
 | `wws me` | 查自己绑定的账号（同 `wws 昵称` 的卡片） | `/?q=昵称` |
@@ -271,7 +272,7 @@ wws unbind                      →  已解除绑定
 ```
 wws @某人              →  TA 绑定的账号的战绩卡片
 wws pk @甲 @乙         →  两个绑定账号的 PK 战报
-wws 估值 @某人         →  TA 的港区估值
+wws value @某人        →  TA 的港区估值
 ```
 
 - 一个参数里混着多个人（`wws @甲 @乙`）会提示改用 `wws pk @甲 @乙`；对方没绑定会提示 `TA 还没绑定账号，让 TA 先发：wws bind asia 游戏昵称`。

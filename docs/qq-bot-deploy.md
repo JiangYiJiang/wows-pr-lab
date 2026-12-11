@@ -336,7 +336,7 @@ https://bot.wows-tool.top/api/qq/webhook
 | 指令 | 别名 |
 |---|---|
 | `wws 昵称` | `/pr` `pr` `查询` `评级` `rating` `ps`（也可以直接喊昵称） |
-| `wws 估值 昵称` | `/估值` `估值` `估价` `资产` `zd` `valuation` |
+| `wws value 昵称` | `估值` `估价` `资产` `zd` `valuation` |
 | `wws pk A B` | `/pk` `pk` `vs` `对比` `compare`（支持 `A vs B`、`A、B`） |
 | `wws bind asia 昵称` | `bind` `绑定` |
 | `wws me` | `me` |
