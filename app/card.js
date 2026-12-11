@@ -57,13 +57,21 @@ function num(v, d = 0) {
 }
 
 const TIERS = [
-  { min: 2500, zh: '顶尖', color: '#ff7ab8' },
-  { min: 2000, zh: '优秀', color: '#a78bfa' },
-  { min: 1500, zh: '良好', color: '#4cc9f0' },
-  { min: 1000, zh: '平均', color: '#38bdf8' },
-  { min: 500, zh: '偏低', color: '#fbbf24' },
-  { min: 0, zh: '待提升', color: '#ff7a59' },
+  { min: 2500, zh: '战舰仙人', color: '#e879f9', rainbow: true },
+  { min: 2250, zh: '神佬水平', color: '#7c3aed' },
+  { min: 2000, zh: '大佬水平', color: '#a855f7' },
+  { min: 1800, zh: '非常好', color: '#3b82f6' },
+  { min: 1600, zh: '很好', color: '#16a34a' },
+  { min: 1350, zh: '好', color: '#4ade80' },
+  { min: 1000, zh: '平均水平', color: '#eab308' },
+  { min: 600, zh: '低于平均', color: '#f97316' },
+  { min: 0, zh: '还需努力', color: '#ef4444' },
 ];
+
+/** 档位色：最高档是炫彩（走 #rb 渐变），其余用本色 */
+function tierPaint(t) {
+  return t && t.rainbow ? 'url(#rb)' : (t ? t.color : C.text);
+}
 
 function tierOf(T) {
   const v = Number(T || 0);
@@ -73,8 +81,8 @@ function tierOf(T) {
 /** 距离下一评级：返回 {text, next} */
 function nextTier(T) {
   const v = Number(T || 0);
-  const up = [500, 1000, 1500, 2000, 2500].find((x) => x > v);
-  if (!up) return { text: '已达最高评级', gap: 0 };
+  const up = [600, 1000, 1350, 1600, 1800, 2000, 2250, 2500].find((x) => x > v);
+  if (!up) return { text: '已是最高档 · 战舰仙人', gap: 0 };
   return { text: `距离下一评级 +${Math.round(up - v)}`, gap: up - v };
 }
 
@@ -96,8 +104,8 @@ function rainbow(t) {
 const Q = {
   // 场数：10 场以下偏红，4000 场以上到紫（对数刻度）
   battles: (b) => rainbow((Math.log10(Math.max(1, Number(b) || 1) + 1) - 1.0) / 2.6),
-  // 评分：1000 分红 → 2400 分紫
-  score: (T) => rainbow((Number(T) - 1000) / 1400),
+  // 评分：直接取档位色，和评级条同一套尺度
+  score: (T) => { const tt = tierOf(Number(T) || 0); return tt.rainbow ? '#e879f9' : tt.color; },
   // 七维 z：-0.9σ 红 → +0.6σ 紫
   z: (z) => rainbow((Number(z || 0) + 0.9) / 1.5),
   // 胜率：42% 红 → 62% 紫
@@ -211,6 +219,8 @@ function distChart(dist, T, x0, y0, w, h) {
   }
   const px = X(T);
   const py = Y(fy);
+  const tt = tierOf(T);
+  const tc = tierPaint(tt);
 
   const out = [];
   out.push(`<defs><clipPath id="tail"><rect x="${px.toFixed(1)}" y="${y0 - 6}" width="${Math.max(0, x0 + w - px).toFixed(1)}" height="${h + 12}"/></clipPath></defs>`);
@@ -230,12 +240,12 @@ function distChart(dist, T, x0, y0, w, h) {
   out.push(`<path d="${line}" fill="none" stroke="url(#rb)" stroke-width="2.8" stroke-linejoin="round"/>`);
 
   // 玩家标记：竖线 + 曲线上的点 + 跟着点走的标签（避免和中位标签打架）
-  out.push(`<line x1="${px.toFixed(1)}" y1="${py.toFixed(1)}" x2="${px.toFixed(1)}" y2="${base}" stroke="${C.gold}" stroke-width="1.6"/>`);
-  out.push(`<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="4.5" fill="${C.gold}"/>`);
+  out.push(`<line x1="${px.toFixed(1)}" y1="${py.toFixed(1)}" x2="${px.toFixed(1)}" y2="${base}" stroke="${tc}" stroke-width="1.6"/>`);
+  out.push(`<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="4.5" fill="${tc}"/>`);
   const badgeY = Math.max(y0 + 16, Math.min(base - 44, py - 38));
-  out.push(`<line x1="${px.toFixed(1)}" y1="${(badgeY + 21).toFixed(1)}" x2="${px.toFixed(1)}" y2="${(py - 6).toFixed(1)}" stroke="rgba(232,180,85,0.55)" stroke-width="1.2"/>`);
-  out.push(`<rect x="${(px - 34).toFixed(1)}" y="${badgeY.toFixed(1)}" width="68" height="21" rx="10.5" fill="#101a2b" stroke="rgba(232,180,85,0.55)"/>`);
-  out.push(`<text x="${px.toFixed(1)}" y="${(badgeY + 15).toFixed(1)}" fill="${C.gold}" font-size="12.5" font-weight="700" text-anchor="middle">你 ${Math.round(T)}</text>`);
+  out.push(`<line x1="${px.toFixed(1)}" y1="${(badgeY + 21).toFixed(1)}" x2="${px.toFixed(1)}" y2="${(py - 6).toFixed(1)}" stroke="${tc}" stroke-opacity="0.55" stroke-width="1.2"/>`);
+  out.push(`<rect x="${(px - 34).toFixed(1)}" y="${badgeY.toFixed(1)}" width="68" height="21" rx="10.5" fill="#101a2b" stroke="${tc}" stroke-opacity="0.8"/>`);
+  out.push(`<text x="${px.toFixed(1)}" y="${(badgeY + 15).toFixed(1)}" fill="${tc}" font-size="12.5" font-weight="700" text-anchor="middle">你 ${Math.round(T)}</text>`);
 
   return { svg: out.join(''), height: h + 30 };
 }
@@ -296,21 +306,18 @@ function playerCardSvg(p, opt = {}) {
   </g>`);
   }
 
-  // ── 评级条：彩虹底（红→紫=差→好）+ 玩家位置游标 ────────────
+  // ── 评级条：底色 = 该玩家 PR 档位对应的颜色（红 → 紫 → 炫彩）──
   let y = nameY + 98;
   const bandH = 62;
   const bandW = W - padX * 2;
-  body.push(`<rect x="${padX}" y="${y}" width="${bandW}" height="${bandH}" rx="14" fill="url(#rb)" opacity="0.13"/>
-    <rect x="${padX}" y="${y}" width="${bandW}" height="${bandH}" rx="14" fill="none" stroke="url(#rb)" stroke-width="2.5" opacity="0.95"/>`);
-  const markerX = padX + (bandW * Math.max(0, Math.min(3000, T))) / 3000;
-  body.push(`<rect x="${(markerX - 1.5).toFixed(1)}" y="${y - 7}" width="3" height="${bandH + 14}" rx="1.5" fill="#ffffff" opacity="0.85"/>`);
-  body.push(`<circle cx="${markerX.toFixed(1)}" cy="${y - 7}" r="4" fill="#ffffff"/>`);
-  body.push(`<rect x="${padX}" y="${y}" width="5" height="${bandH}" rx="2.5" fill="${t.color}"/>`);
-  body.push(`<text x="${padX + 22}" y="${y + 40}" fill="${t.color}" font-size="26" font-weight="700">「${t.zh}」</text>`);
+  const tPaint = tierPaint(t);
+  body.push(`<rect x="${padX}" y="${y}" width="${bandW}" height="${bandH}" rx="14" fill="${tPaint}" opacity="${t.rainbow ? 0.22 : 0.15}"/>`);
+  body.push(`<rect x="${padX}" y="${y}" width="5" height="${bandH}" rx="2.5" fill="${tPaint}"/>`);
+  body.push(`<text x="${padX + 22}" y="${y + 40}" fill="${tPaint}" font-size="26" font-weight="700">「${t.zh}」</text>`);
   const tagW = 92 + t.zh.length * 26;
   body.push(`<text x="${padX + tagW}" y="${y + 38}" fill="${C.dim}" font-size="13.5">${esc(nt.text)}</text>`);
   body.push(`<text x="${W - padX - 150}" y="${y + 38}" fill="${C.dim}" font-size="13">PR</text>`);
-  body.push(`<text x="${W - padX - 16}" y="${y + 42}" fill="${Q.score(T)}" font-size="30" font-weight="700" text-anchor="end">${num(T)}</text>`);
+  body.push(`<text x="${W - padX - 16}" y="${y + 42}" fill="${tPaint}" font-size="30" font-weight="700" text-anchor="end">${num(T)}</text>`);
 
   // ── KPI ──────────────────────────────────────────────────
   y += bandH + 30;
