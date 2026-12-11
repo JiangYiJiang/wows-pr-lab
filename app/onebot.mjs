@@ -242,7 +242,17 @@ async function run(text, env, deps, origin, ctx = {}) {
   if (cmd === 'pk') {
     const parts = splitPair(rest);
     if (parts.length < 2) return { text: '你要和滚母pk吗' };
-    return { text: pkText(await deps.queryPk(parts[0], parts[1], null), parts[0], parts[1], origin) };
+    const pk = await deps.queryPk(parts[0], parts[1], null);
+    const text = pkText(pk, parts[0], parts[1], origin);
+    if (pk && pk.ok && deps.renderPk) {
+      try {
+        const png = await deps.renderPk(pk);
+        if (png && png.length) return { text, image: png };
+      } catch (e) {
+        console.error('[onebot] render pk card failed:', e && e.message);
+      }
+    }
+    return { text };
   }
 
   return { text: helpHint(origin) };

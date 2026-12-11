@@ -11,7 +11,7 @@
 
 const { scoreOf } = require('./scorer');
 
-const W = 900;
+const W = 1280; // 所有卡片统一宽度
 
 const C = {
   bg1: '#0a0f1a',
@@ -120,14 +120,16 @@ function sectionTitle(x, y, text) {
     `<text x="${x + 12}" y="${y}" fill="${C.text}" font-size="16" font-weight="700" letter-spacing="1">${esc(text)}</text>`;
 }
 
+const INNER_W = W - 88;
+// 列位置按内宽比例算，改卡宽时自动铺开
 const COLS = [
-  { key: 'battles', label: '场数', x: 268, align: 'end' },
-  { key: 'T', label: '评分(PR)', x: 402, align: 'end' },
-  { key: 'winrate', label: '胜率', x: 528, align: 'end' },
-  { key: 'avgDamage', label: '伤害', x: 668, align: 'end' },
-  { key: 'avgFrags', label: '击杀', x: 780, align: 'end' },
-  { key: 'avgXp', label: '经验', x: W - 44, align: 'end' },
-];
+  { key: 'battles', label: '场数', f: 0.27, align: 'end' },
+  { key: 'T', label: '评分(PR)', f: 0.41, align: 'end' },
+  { key: 'winrate', label: '胜率', f: 0.55, align: 'end' },
+  { key: 'avgDamage', label: '伤害', f: 0.68, align: 'end' },
+  { key: 'avgFrags', label: '击杀', f: 0.80, align: 'end' },
+  { key: 'avgXp', label: '经验', f: 1.0, align: 'end' },
+].map((c) => ({ ...c, x: 44 + INNER_W * c.f }));
 
 function tableHead(y) {
   const out = [];
@@ -419,4 +421,8 @@ async function renderPng(svg) {
   return sharp(Buffer.from(svg)).png({ compressionLevel: 9 }).toBuffer();
 }
 
-module.exports = { playerCardSvg, renderPng, CARD_WIDTH: W };
+module.exports = {
+  playerCardSvg, renderPng, CARD_WIDTH: W,
+  // PK 卡片复用这些样式与工具
+  C, esc, cut, num, tierOf, tierPaint, sectionTitle,
+};

@@ -16,6 +16,7 @@ const { getPortShipIds, isTokenError } = require('./fleet');
 const portAuth = require('./portauth');
 const snapshot = require('./snapshot');
 const { playerCardSvg, renderPng: renderCardPng } = require('./card');
+const { pkCardSvg } = require('./pkcard');
 
 /** 卡片渲染：结果按玩家名缓存 5 分钟，避免群里刷屏时反复渲染 */
 const cardCache = new Map();
@@ -44,6 +45,19 @@ function avatarDataUri(id) {
   }
   avatarCache.set(key, { uri: null, at: Date.now() });
   return null;
+}
+
+/** PK 卡片：按两边玩家名与总分缓存 5 分钟 */
+const pkCardCache = new Map();
+async function renderPkCardPng(payload) {
+  const key = [payload.a && payload.a.name, payload.b && payload.b.name, payload.a && Math.round(payload.a.T), payload.b && Math.round(payload.b.T)].join('|');
+  const hit = pkCardCache.get(key);
+  if (hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.png;
+  const svg = pkCardSvg(payload, { queriedAt: Date.now() });
+  const png = await renderCardPng(svg);
+  pkCardCache.set(key, { png, at: Date.now() });
+  if (pkCardCache.size > 60) pkCardCache.delete(pkCardCache.keys().next().value);
+  return png;
 }
 
 async function renderPlayerCardPng(payload, origin) {
@@ -838,6 +852,7 @@ const server = http.createServer(async (req, res) => {
         queryPk: (qa, qb, weights) => queryPk(qa, qb, weights, null),
         queryValuation: (q) => queryValuation(q, null),
         renderCard: (payload, origin) => renderPlayerCardPng(payload, origin || url.origin),
+        renderPk: (payload) => renderPkCardPng(payload),
         // 绑定用：昵称 → { id, name }
         resolve: (q) => lookup(q),
       };
@@ -894,6 +909,27 @@ const server = http.createServer(async (req, res) => {
       }
       try {
         const png = await renderPlayerCardPng(payload, url.origin);
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=300' });
+        res.end(png);
+      } catch (e) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: '卡片渲染失败：' + ((e && e.message) || e) }));
+      }
+      return;
+    }
+    if (url.pathname === '/card/pk' || url.pathname === '/card/pk.png') {
+      if (!APP_ID) { res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify({ ok: false, error: '服务端未配置 WG_APP_ID' })); return; }
+      const qa = (url.searchParams.get('a') || '').trim();
+      const qb = (url.searchParams.get('b') || '').trim();
+      if (!qa || !qb) { res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify({ ok: false, error: '缺少 a / b 参数' })); return; }
+      const payload = await queryPk(qa, qb, parseWeights(null), null);
+      if (!payload || !payload.ok) {
+        res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: (payload && payload.error) || '查询失败' }));
+        return;
+      }
+      try {
+        const png = await renderPkCardPng(payload);
         res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=300' });
         res.end(png);
       } catch (e) {
