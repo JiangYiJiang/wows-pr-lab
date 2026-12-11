@@ -35,6 +35,8 @@ const seen = new Set(); // message_id 去重
  */
 const QUEUE_MAX = 8;
 const GLOBAL_MAX = 2;
+/** 超过这个时间还没出结果就先回一句「正在查询」，避免长时间静默 */
+const ACK = Symbol('ack');
 const queues = new Map(); // key -> { items: [], busy: boolean }
 let running = 0;
 
@@ -96,12 +98,29 @@ export async function handleOneBot(event, env, deps) {
   const ck = String(target);
   const origin = String(env.ONEBOT_SITE_ORIGIN || env.QQ_SITE_ORIGIN || '').replace(/\/+$/, '');
 
+  let allowAck = true;
   const job = async () => {
     let out;
-    try {
-      out = await run(text, env, deps, origin);
-    } catch (e) {
-      out = { text: errorText({ error: (e && e.message) || '内部错误' }) };
+    const work = (async () => {
+      try { return await run(text, env, deps, origin); }
+      catch (e) { return { text: errorText({ error: (e && e.message) || '内部错误' }) }; }
+    })();
+    if (!allowAck) {
+      // 排在后面的已经有「前面还有 N 个」的提示了，不用再叠一句
+      out = await work;
+    } else {
+      // WG 的 ships/stats 对大号要 7–11 秒（实测直连与经 Cloudflare 中转都一样，是 WG 侧算得慢），
+      // 1.5 秒还没出结果就先回一句，别让玩家对着屏幕干等
+      let timer;
+      const ack = new Promise((resolve) => { timer = setTimeout(() => resolve(ACK), 1500); });
+      const first = await Promise.race([work, ack]);
+      clearTimeout(timer);
+      if (first === ACK) {
+        await send(isGroup, target, { text: '正在查询，稍等…' }, env).catch(() => {});
+        out = await work;
+      } else {
+        out = first;
+      }
     }
     await send(isGroup, target, out, env);
   };
@@ -111,6 +130,7 @@ export async function handleOneBot(event, env, deps) {
     await send(isGroup, target, { text: `排队的查询太多了（已经 ${slot.count} 个），等这一波跑完再发吧` }, env).catch(() => {});
     return { skipped: 'queue-full' };
   }
+  allowAck = slot.pos === 0;
   if (slot.pos > 0) {
     await send(isGroup, target, { text: `收到，前面还有 ${slot.pos} 个查询，轮到你马上发结果` }, env).catch(() => {});
   }

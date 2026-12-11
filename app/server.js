@@ -333,8 +333,8 @@ async function computePlayer(q, weights) {
   };
 }
 
-const FRESH_MS = 5 * 60 * 1000;   // 5 分钟内直接命中
-const STALE_MS = 30 * 60 * 1000;  // 5~30 分钟：先给旧数据，后台顺手刷新
+const FRESH_MS = 10 * 60 * 1000;      // 10 分钟内直接命中
+const STALE_MS = 6 * 3600 * 1000;     // 10 分钟~6 小时：先给旧数据、后台顺手刷新（WG 算一次要 10 秒，别让群里反复等）
 const inflight = new Map();       // cacheKey -> Promise，同一玩家并发只打一次 WG
 
 async function queryPlayer(q, weights, ip) {
