@@ -289,7 +289,17 @@ async function run(text, env, deps, origin, ctx = {}) {
     if (!rest) return { text: '你的昵称哪去了' };
     const t = resolveTarget(rest, ctx);
     if (t.error) return { text: t.error };
-    return { text: valuationText(await deps.queryValuation(String(t.id || t.nick)), origin) };
+    const val = await deps.queryValuation(String(t.id || t.nick));
+    const text = valuationText(val, origin);
+    if (val && val.ok && deps.renderVal) {
+      try {
+        const png = await deps.renderVal(val);
+        if (png && png.length) return { text, image: png };
+      } catch (e) {
+        console.error('[onebot] render val card failed:', e && e.message);
+      }
+    }
+    return { text };
   }
 
   if (cmd === 'pk') {

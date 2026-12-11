@@ -29,6 +29,27 @@ const C = {
   bad: '#ff7a59',
 };
 
+/** 全局字号表：三张卡片（战绩 / PK / 估值）共用，改这里就一起变 */
+const F = {
+  time: 12.5,   // 查询时间（带 letter-spacing 0.6）
+  meta: 14.5,   // 区服 — account_id
+  note: 13.5,   // 次要说明行（工会、注册时间、数据来源）
+  label: 12.5,  // 小标签、表头
+  tiny: 11.5,   // 最小注（轴刻度、英文缩写、页脚）
+  section: 16,  // 段标题（700 + letter-spacing 1）
+  row: 15,      // 表格主值（700）；同行的名称用 15 常规
+  rowDim: 13,   // 表格次要列
+  hero: 46,     // 卡片主数字
+  heroSm: 30,   // 次主数字（PR 分）
+  kpi: 26,      // KPI 数字
+};
+
+/** 名字越长字号越小，三张卡片同一套 */
+function nameSizeOf(name) {
+  const n = String(name || '').length;
+  return n <= 14 ? 40 : n <= 20 ? 34 : 27;
+}
+
 const CLASS_ZH = {
   AirCarrier: '航母', Battleship: '战列', Cruiser: '巡洋', Destroyer: '驱逐', Submarine: '潜艇',
 };
@@ -281,7 +302,7 @@ function playerCardSvg(p, opt = {}) {
   // ── 头部：名字 / 区服 / 公会 / 注册时间 + 徽章 ────────────
   const nameY = 106;
   const nameLen = String(name).length;
-  const nameSize = nameLen <= 14 ? 40 : nameLen <= 20 ? 34 : 27;
+  const nameSize = nameSizeOf(name);
   body.push(`<text x="${padX}" y="${nameY}" fill="${C.text}" font-size="${nameSize}" font-weight="700">${esc(cut(name, 24))}</text>`);
   body.push(`<text x="${padX}" y="${nameY + 26}" fill="${C.dim}" font-size="14.5">${esc(p.realm || 'ASIA')} — ${esc(info.id || '')}</text>`);
   const clanTxt = info.clan ? `[${info.clan}]` : '无';
@@ -401,7 +422,7 @@ function playerCardSvg(p, opt = {}) {
   </defs>
   <rect width="${W}" height="${H}" fill="url(#bg)"/>
   <rect x="0" y="0" width="${W}" height="4" fill="url(#iris)" opacity="0.9"/>
-  <g font-family="Microsoft YaHei, Noto Sans SC, Noto Sans CJK SC, Source Han Sans SC, sans-serif">
+  <g>
   ${body.join('\n  ')}
   </g>
 </svg>`;
@@ -424,5 +445,5 @@ async function renderPng(svg) {
 module.exports = {
   playerCardSvg, renderPng, CARD_WIDTH: W,
   // PK 卡片复用这些样式与工具
-  C, esc, cut, num, tierOf, tierPaint, sectionTitle,
+  C, F, esc, cut, num, tierOf, tierPaint, sectionTitle, nameSizeOf,
 };

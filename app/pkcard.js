@@ -13,7 +13,7 @@
  * 依赖 app/card.js 的配色与工具，评分口径复用 app/scorer.js 的 scoreOf。
  */
 
-const { C, esc, cut, num, tierOf, tierPaint, sectionTitle, CARD_WIDTH } = require('./card');
+const { C, F, esc, cut, num, tierOf, tierPaint, sectionTitle, nameSizeOf, CARD_WIDTH } = require('./card');
 const { scoreOf } = require('./scorer');
 
 const W = CARD_WIDTH; // 1280，所有卡片统一宽度
@@ -113,7 +113,7 @@ function radar(axes, cx, cy, R, hideA, hideB) {
     const lx = px(i, R + 26);
     const ly = py(i, R + 26) + 4;
     const anchor = c > 0.2 ? 'start' : c < -0.2 ? 'end' : 'middle';
-    out.push(`<text x="${lx}" y="${ly}" fill="${C.dim}" font-size="13" text-anchor="${anchor}">${esc(axes[i].label)}</text>`);
+    out.push(`<text x="${lx}" y="${ly}" fill="${C.dim}" font-size="${F.rowDim}" text-anchor="${anchor}">${esc(axes[i].label)}</text>`);
     const va = hideA ? '—' : axes[i].va;
     const vb = hideB ? '—' : axes[i].vb;
     out.push(
@@ -128,10 +128,10 @@ function radar(axes, cx, cy, R, hideA, hideB) {
 /** 头行：维度名 / A 名 / B 名 / 差值 */
 function barHead(y, aName, bName) {
   return (
-    `<text x="${PAD}" y="${y}" fill="${C.dim2}" font-size="12.5">名称</text>` +
-    `<text x="340" y="${y}" fill="${HC.a}" font-size="12.5">${esc(cut(aName, 18))}</text>` +
-    `<text x="1040" y="${y}" fill="${HC.b}" font-size="12.5" text-anchor="end">${esc(cut(bName, 18))}</text>` +
-    `<text x="1236" y="${y}" fill="${C.dim2}" font-size="12.5" text-anchor="end">差值</text>`
+    `<text x="${PAD}" y="${y}" fill="${C.dim2}" font-size="${F.label}">名称</text>` +
+    `<text x="340" y="${y}" fill="${HC.a}" font-size="${F.label}">${esc(cut(aName, 18))}</text>` +
+    `<text x="1040" y="${y}" fill="${HC.b}" font-size="${F.label}" text-anchor="end">${esc(cut(bName, 18))}</text>` +
+    `<text x="1236" y="${y}" fill="${C.dim2}" font-size="${F.label}" text-anchor="end">差值</text>`
   );
 }
 
@@ -164,18 +164,18 @@ function barRow(yb, name, va, vb, dispA, dispB, diff, hideA, hideB) {
   const baseY = by + bh / 2 + 4.8;
   // A 的数值：段够宽就放里面，太窄挪到条左侧
   if (!hideA) {
-    if (wA >= 54) out.push(`<text x="${(bx + wA / 2).toFixed(1)}" y="${baseY}" fill="${HC.onA}" font-size="13" font-weight="700" text-anchor="middle">${esc(dispA)}</text>`);
-    else out.push(`<text x="${bx - 10}" y="${baseY}" fill="${HC.a}" font-size="13" font-weight="700" text-anchor="end">${esc(dispA)}</text>`);
+    if (wA >= 54) out.push(`<text x="${(bx + wA / 2).toFixed(1)}" y="${baseY}" fill="${HC.onA}" font-size="${F.label}" font-weight="700" text-anchor="middle">${esc(dispA)}</text>`);
+    else out.push(`<text x="${bx - 10}" y="${baseY}" fill="${HC.a}" font-size="${F.label}" font-weight="700" text-anchor="end">${esc(dispA)}</text>`);
   }
   if (!hideB) {
     const wB = bw - wA;
-    if (wB >= 54) out.push(`<text x="${(bx + wA + wB / 2).toFixed(1)}" y="${baseY}" fill="${HC.onB}" font-size="13" font-weight="700" text-anchor="middle">${esc(dispB)}</text>`);
-    else out.push(`<text x="${bx + bw + 10}" y="${baseY}" fill="${HC.b}" font-size="13" font-weight="700">${esc(dispB)}</text>`);
+    if (wB >= 54) out.push(`<text x="${(bx + wA + wB / 2).toFixed(1)}" y="${baseY}" fill="${HC.onB}" font-size="${F.label}" font-weight="700" text-anchor="middle">${esc(dispB)}</text>`);
+    else out.push(`<text x="${bx + bw + 10}" y="${baseY}" fill="${HC.b}" font-size="${F.label}" font-weight="700">${esc(dispB)}</text>`);
   }
   // 差值：以 B 为基准
   const dv = diff || '—';
   const dCol = dv.startsWith('+') ? HC.a : dv.startsWith('−') ? HC.b : C.dim;
-  out.push(`<text x="1236" y="${yb}" fill="${dCol}" font-size="16" font-weight="700" text-anchor="end">${esc(dv)}</text>`);
+  out.push(`<text x="1236" y="${yb}" fill="${dCol}" font-size="${F.row}" font-weight="700" text-anchor="end">${esc(dv)}</text>`);
   return out.join('');
 }
 
@@ -185,6 +185,7 @@ function pkCardSvg(pk, opt = {}) {
   const l1 = (pk && pk.l1) || { dims: [] };
   const l2 = (pk && pk.l2) || {};
   const hidden = { a: !!a.hidden, b: !!b.hidden };
+  const PK_NAME = Math.min(nameSizeOf(a.name), nameSizeOf(b.name));
   const body = [];
 
   const qAt = opt.queriedAt ? new Date(opt.queriedAt) : new Date();
@@ -200,14 +201,14 @@ function pkCardSvg(pk, opt = {}) {
   body.push(`<rect x="0" y="0" width="${W}" height="3" fill="url(#rb)" opacity="0.85"/>`);
 
   // ── 查询时间 ──────────────────────────────────────────────
-  body.push(`<text x="${PAD}" y="50" fill="${C.dim2}" font-size="12.5" letter-spacing="0.6">查询时间 ${qTxt}</text>`);
+  body.push(`<text x="${PAD}" y="50" fill="${C.dim2}" font-size="${F.time}" letter-spacing="0.6">查询时间 ${qTxt}</text>`);
 
   // ── 对手栏 ────────────────────────────────────────────────
   const nameA = esc(cut(a.name || '玩家 A', 20));
   const nameB = esc(cut(b.name || '玩家 B', 20));
-  body.push(`<text x="${PAD}" y="112" fill="${C.text}" font-size="34" font-weight="800">${nameA}</text>`);
+  body.push(`<text x="${PAD}" y="112" fill="${C.text}" font-size="${PK_NAME}" font-weight="700">${nameA}</text>`);
   body.push(`<text x="${W - PAD}" y="112" fill="${C.text}" font-size="34" font-weight="800" text-anchor="end">${nameB}</text>`);
-  body.push(`<text x="${PAD}" y="138" fill="${HC.a}" font-size="12.5" letter-spacing="0.8">ASIA — ${esc(String(a.id || '—'))}${hidden.a ? ' · 隐藏战绩' : ''}</text>`);
+  body.push(`<text x="${PAD}" y="138" fill="${HC.a}" font-size="${F.meta}" letter-spacing="0.8">ASIA — ${esc(String(a.id || '—'))}${hidden.a ? ' · 隐藏战绩' : ''}</text>`);
   body.push(`<text x="${W - PAD}" y="138" fill="${HC.b}" font-size="12.5" letter-spacing="0.8" text-anchor="end">ASIA — ${esc(String(b.id || '—'))}${hidden.b ? ' · 隐藏战绩' : ''}</text>`);
 
   // VS 圆章
@@ -331,7 +332,7 @@ function pkCardSvg(pk, opt = {}) {
 
   const H = y + 6;
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${Math.round(H)}" viewBox="0 0 ${W} ${Math.round(H)}" font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC','Source Han Sans SC',sans-serif">
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${Math.round(H)}" viewBox="0 0 ${W} ${Math.round(H)}">
   <defs>
     <linearGradient id="rb" x1="0" y1="0" x2="1" y2="0">
       <stop offset="0" stop-color="#ff6b6b"/><stop offset="0.2" stop-color="#ffa94d"/>
