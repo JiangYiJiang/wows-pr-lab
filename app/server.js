@@ -174,6 +174,38 @@ function makeFileStore(file) {
 
 // 放在仓库根的 data/（与 bindings.json 同目录）：rsync 排除了它，部署不会抹掉
 const SNAP_FILE = process.env.SNAP_FILE || path.join(__dirname, '..', 'data', 'snapshots.json');
+
+/**
+ * 远端快照：网页与授权都跑在 Cloudflare 那套上，KV 里才有「港内船池」；
+ * 自建 OneBot 这台没有 KV，只能用 /api/snap 去取。取不到就当没有。
+ */
+const SNAP_BASE = (process.env.SNAP_BASE || 'https://pr.wows-tool.top').replace(/\/+$/, '');
+const SNAP_KEY = process.env.SNAP_KEY || '';
+const remoteSnap = new Map(); // accountId -> {t, snap}
+
+async function readRemoteSnapshot(accountId) {
+  if (!SNAP_KEY) return null;
+  const id = Number(accountId);
+  if (!id) return null;
+  const hit = remoteSnap.get(id);
+  if (hit && Date.now() - hit.t < 5 * 60 * 1000) return hit.snap;
+  try {
+    const res = await fetch(SNAP_BASE + '/api/snap?id=' + id, {
+      headers: { 'x-snap-key': SNAP_KEY },
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!res.ok) { remoteSnap.set(id, { t: Date.now(), snap: null }); return null; }
+    const j = await res.json();
+    const snap = j && j.ok && Array.isArray(j.ids) && j.ids.length ? { ids: j.ids, at: Number(j.at) || 0 } : null;
+    remoteSnap.set(id, { t: Date.now(), snap });
+    if (snap) console.log('[snap] remote', id, snap.ids.length, 'at', snap.at);
+    return snap;
+  } catch (e) {
+    console.log('[snap] remote-failed', id, e && e.message);
+    remoteSnap.set(id, { t: Date.now(), snap: null });
+    return null;
+  }
+}
 const snapStore = makeFileStore(SNAP_FILE);
 
 /** 这些授权态属于临时失败，估值结果不进缓存，好让重新授权后立刻生效 */
@@ -616,7 +648,8 @@ async function queryValuation(q, ip, tok, shareOn) {
   const sameAccount = !!(tok && Number(tok.accountId) === Number(found.id));
   const live = sameAccount && !tok.expired;
   // 本人能实时读港口时，快照不参与结果，也就没必要读
-  const snap = live ? null : await snapshot.read(snapStore, found.id);
+  let snap = live ? null : await snapshot.read(snapStore, found.id);
+  if (!live && !snap) snap = await readRemoteSnapshot(found.id);
 
   // 快照时间进缓存键：快照一旦刷新，旧结果自动失效，不会被 10 分钟的缓存挡住
   const key = 'val3|' + q.toLowerCase() + '|' + (live ? 'live' : 'o' + (snap ? snap.at : 0));

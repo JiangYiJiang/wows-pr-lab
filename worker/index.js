@@ -554,6 +554,15 @@ export default {
       }
       const maxAge = tok && tok.expiresAt ? tok.expiresAt - Math.floor(Date.now() / 1000) : portAuth.MAX_TTL;
       const dest = tok ? '/valuation?q=' + encodeURIComponent(tok.nickname || tok.accountId) : '/valuation';
+      if (on && tok) {
+        ctx.waitUntil((async () => {
+          try {
+            const ids = await getPortShipIds(tok.accountId, tok.token, (p, params) => api(p, params, env));
+            if (ids && ids.length) await snapshot.write(store, tok.accountId, ids);
+            console.log('[snap] write-on-share', tok.accountId, ids && ids.length);
+          } catch (e) { console.log('[snap] share-failed', tok.accountId, e && e.message); }
+        })());
+      }
       return new Response(null, {
         status: 302,
         headers: {
@@ -573,6 +582,18 @@ export default {
           Location: '/valuation',
           'Set-Cookie': portAuth.clearCookie(secure),
         },
+      });
+    }
+
+    if (url.pathname === '/api/snap') {
+      // 内部接口：自建 OneBot 那台机器没有 KV，只能来这里取同一份快照
+      const key = (request.headers.get('x-snap-key') || '').trim();
+      if (!env.SNAP_KEY || key !== env.SNAP_KEY) return json({ ok: false, error: 'forbidden' }, 403);
+      const id = Number(url.searchParams.get('id') || 0);
+      if (!id) return json({ ok: false, error: '缺少 id 参数' }, 400);
+      const snap = await snapshot.read(snapshot.makeStore(env.PORT_SNAP), id);
+      return new Response(JSON.stringify({ ok: !!snap, ids: snap ? snap.ids : [], at: snap ? snap.at : 0 }), {
+        headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
       });
     }
 
