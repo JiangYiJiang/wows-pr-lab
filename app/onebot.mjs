@@ -31,6 +31,54 @@ const COMMANDS = new Set([
 
 const seen = new Set(); // message_id 去重
 
+/* ---- @群成员 ----
+ * OneBot 的 @ 是消息段（[CQ:at,qq=123]）。为了在 `wws pk @甲 @乙` 里保住位置，
+ * 先把每个「@别人」换成不可见占位符 U+2063 包着的序号，解析参数时再换回绑定账号。
+ */
+const MMARK = '\u2063';
+
+/** 有些实现只给 message 数组，没有 raw_message，这里统一拼成 CQ 串 */
+export function toRawMessage(event) {
+  if (event && event.raw_message) return String(event.raw_message);
+  if (event && Array.isArray(event.message)) {
+    return event.message.map((seg) => {
+      if (!seg) return '';
+      if (seg.type === 'at') return `[CQ:at,qq=${(seg.data && seg.data.qq) || ''}]`;
+      if (seg.type === 'text') return String((seg.data && seg.data.text) || '');
+      return '';
+    }).join('');
+  }
+  return '';
+}
+
+/** 把「@别人」替换成占位符；@自己 直接抹掉（那种 @ 只是招呼） */
+function mentionText(raw, selfId) {
+  const qqs = [];
+  const text = String(raw || '').replace(/\[CQ:at,qq=(\d+)\]/g, (m, qq) => {
+    if (selfId && qq === selfId) return ' ';
+    qqs.push(qq);
+    return `${MMARK}${qqs.length - 1}${MMARK}`;
+  });
+  return { text, qqs };
+}
+
+/**
+ * 参数 → 查询目标。
+ *   普通昵称原样返回 { nick }
+ *   @群成员   → 查绑定表，返回 { id, name }；没绑定就返回 { error }
+ */
+function resolveTarget(arg, ctx) {
+  const s = String(arg || '').trim();
+  if (!s.includes(MMARK)) return { nick: s };
+  const m = new RegExp(`^${MMARK}(\\d+)${MMARK}$`).exec(s);
+  if (!m) return { error: '一次只能圈一个人，比两个人用：wws pk @甲 @乙' };
+  const qq = (ctx.mentions || [])[Number(m[1])];
+  if (!qq) return { error: '没认出你圈的是谁，让他先绑定吧' };
+  const b = getBinding(qq);
+  if (!b) return { error: 'TA 还没绑定账号，让 TA 先发：wws bind asia 游戏昵称' };
+  return { id: String(b.id), name: b.name };
+}
+
 /* ---- 查询队列 ----
  * 同一个群/会话严格按到达顺序串行处理；不同会话最多同时跑 GLOBAL_MAX 个，
  * 免得一次涌进来把 WG 接口打到限流。
@@ -84,9 +132,10 @@ export async function handleOneBot(event, env, deps, sender = {}) {
     if (seen.size > 2000) seen.clear();
   }
 
-  const raw = String(event.raw_message || '');
-  const text = stripCq(raw).replace(/[\u3000\u00a0]/g, ' ').trim();
-  const mentioned = selfId && new RegExp(`\\[CQ:at,qq=${selfId}\\]`).test(raw);
+  const raw = toRawMessage(event);
+  const mt = mentionText(raw, selfId);
+  const text = stripCq(mt.text).replace(/[\u3000\u00a0]/g, ' ').trim();
+  const mentioned = !!selfId && String(raw).includes(`[CQ:at,qq=${selfId}]`);
   // 去掉前导的 / 、！ 等符号再判断指令，否则 "/pr 张三" 会被当成闲聊忽略
   const head = text.replace(/^[/／、。．.！!]+/, '').split(/\s/)[0].toLowerCase();
 
@@ -109,7 +158,7 @@ export async function handleOneBot(event, env, deps, sender = {}) {
   const job = async () => {
     let out;
     const work = (async () => {
-      try { return await run(text, env, deps, origin, { userId }); }
+      try { return await run(text, env, deps, origin, { userId, mentions: mt.qqs }); }
       catch (e) { return { text: errorText({ error: (e && e.message) || '内部错误' }) }; }
     })();
     if (!allowAck) {
@@ -192,7 +241,7 @@ async function run(text, env, deps, origin, ctx = {}) {
 
   const { cmd, rest } = parse(body);
 
-  if (!cmd || cmd === 'help') return { text: helpText(origin) };
+  if (!cmd || cmd === 'help') return { text: helpText(origin, { mention: true }) };
 
   if (cmd === 'bind') {
     const { region, nick } = splitBind(rest);
@@ -230,20 +279,30 @@ async function run(text, env, deps, origin, ctx = {}) {
 
   if (cmd === 'player') {
     if (!rest) return { text: '你是来消遣我的是吧' };
-    const payload = await deps.queryPlayer(rest, null);
+    const t = resolveTarget(rest, ctx);
+    if (t.error) return { text: t.error };
+    const payload = await deps.queryPlayer(String(t.id || t.nick), null);
     return withCard(payload, playerText(payload, origin), deps, origin);
   }
 
   if (cmd === 'valuation') {
     if (!rest) return { text: '你的昵称哪去了' };
-    return { text: valuationText(await deps.queryValuation(rest), origin) };
+    const t = resolveTarget(rest, ctx);
+    if (t.error) return { text: t.error };
+    return { text: valuationText(await deps.queryValuation(String(t.id || t.nick)), origin) };
   }
 
   if (cmd === 'pk') {
     const parts = splitPair(rest);
     if (parts.length < 2) return { text: '你要和滚母pk吗' };
-    const pk = await deps.queryPk(parts[0], parts[1], null);
-    const text = pkText(pk, parts[0], parts[1], origin);
+    const ta = resolveTarget(parts[0], ctx);
+    if (ta.error) return { text: ta.error };
+    const tb = resolveTarget(parts[1], ctx);
+    if (tb.error) return { text: tb.error };
+    const aKey = String(ta.id || ta.nick);
+    const bKey = String(tb.id || tb.nick);
+    const pk = await deps.queryPk(aKey, bKey, null);
+    const text = pkText(pk, aKey, bKey, origin);
     if (pk && pk.ok && deps.renderPk) {
       try {
         const png = await deps.renderPk(pk);

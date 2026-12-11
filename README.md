@@ -242,6 +242,8 @@ w = MAXW · √(total / maxTotal)      MAXW = 430px
 | `wws pk A B` | 两位玩家对比 | `/pk?a=A&b=B` |
 | `wws bind asia 昵称` | 把这个 QQ 号绑定到游戏账号 | — |
 | `wws me` | 查自己绑定的账号（同 `wws 昵称` 的卡片） | `/?q=昵称` |
+| `wws @群友` | 查这位群友绑定的账号 | `/?q=昵称` |
+| `wws pk @甲 @乙` | 比两位群友绑定的账号 | `/pk?a=A&b=B` |
 | `wws unbind` | 解除绑定 | — |
 | `wws 帮助` | 指令列表 | — |
 
@@ -261,6 +263,20 @@ wws unbind                      →  已解除绑定
 - **第一个词不是区服时整段都当昵称**，所以带空格的昵称也能绑；`wws bind 某人` 与 `wws bind asia 某人` 等价。
 - **判定依据是发消息的人**（事件里的 `user_id`），不是群号，所以在哪个群绑定都能在别的群用 `wws me`。
 - 存储走 `app/bind.mjs`，一个 JSON 文件（默认 `data/bindings.json`，可用 `BIND_FILE` 覆盖）。部署流水线的 rsync 排除了 `data/`，`--delete` 不会把线上绑定冲掉。
+
+#### 圈人查（`wws @群友` / `wws pk @甲 @乙`）
+
+在群里直接圈人，不用打昵称：
+
+```
+wws @某人              →  TA 绑定的账号的战绩卡片
+wws pk @甲 @乙         →  两个绑定账号的 PK 战报
+wws 估值 @某人         →  TA 的港区估值
+```
+
+- 一个参数里混着多个人（`wws @甲 @乙`）会提示改用 `wws pk @甲 @乙`；对方没绑定会提示 `TA 还没绑定账号，让 TA 先发：wws bind asia 游戏昵称`。
+- 实现上，OneBot 的 `[CQ:at,qq=123]` 会在解析前换成不可见占位符（`U+2063` + 序号），参数落到查询前再换回绑定表里的 `account_id`，所以 `wws pk @甲 @乙` 的位置关系不会丢；`@机器人自己` 的段会被直接抹掉（那个 @ 只是打招呼）。只给 `message` 数组、没有 `raw_message` 的实现也能用（会先拼成 CQ 串）。
+- 官方机器人通道没有绑定表，所以它的帮助里不列这两条。
 - 绑定那一刻会把昵称解析成 `account_id` 存下来，所以之后昵称改了也不影响 `wws me`。
 - 官方平台那条通道（Cloudflare Worker）是**无状态**的，存不了文件，`wws bind` 会提示改用自建 OneBot 通道。
 

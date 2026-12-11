@@ -29,19 +29,25 @@ function link(url) {
   return url ? `\n网页：${url}` : '';
 }
 
-export function helpText(origin) {
-  return [
+export function helpText(origin, opts = {}) {
+  const lines = [
     'wws 昵称          评级 T 分与七维',
     'wws 估值 昵称     港区资产估值',
     'wws pk A B        两个玩家对比',
     'wws bind asia 昵称  绑定你的账号',
     'wws me            查自己绑定的账号',
     'wws unbind        解除绑定',
-    'wws 帮助          就是这条',
-    '直接 @我 喊昵称也行，默认查评级',
-    '',
-    `网页版：${origin || 'https://pr.wows-tool.top'}`,
-  ].join('\n');
+  ];
+  // @群成员 依赖绑定表，只有自建 OneBot 机器人有
+  if (opts.mention) {
+    lines.push('wws @群友         查 TA 绑定的账号');
+    lines.push('wws pk @甲 @乙    比两位群友的绑定账号');
+  }
+  lines.push('wws 帮助          就是这条');
+  lines.push('直接 @我 喊昵称也行，默认查评级');
+  lines.push('');
+  lines.push(`网页版：${origin || 'https://pr.wows-tool.top'}`);
+  return lines.join('\n');
 }
 
 export function playerText(p, origin) {

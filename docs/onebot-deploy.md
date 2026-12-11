@@ -165,6 +165,7 @@ curl -s -X POST localhost:5173/api/onebot/event \
 真实环境：群里发 `wws 昵称`（或直接 @ 机器人 + 昵称），应回一张战绩卡片图。
 
 绑定（`wws bind asia 昵称` / `wws me` / `wws unbind`）只在这条通道可用，数据落在 `data/bindings.json`。
+圈人查（`wws @群友`、`wws pk @甲 @乙`）同样只在这条通道可用——它读的就是上面这张绑定表。
 服务以 `wows` 用户跑，所以第一次部署后要给它写权限：
 
 ```bash
