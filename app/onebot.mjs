@@ -106,7 +106,7 @@ export async function handleOneBot(event, env, deps) {
       catch (e) { return { text: errorText({ error: (e && e.message) || '内部错误' }) }; }
     })();
     if (!allowAck) {
-      // 排在后面的已经有「前面还有 N 个」的提示了，不用再叠一句
+      // 排在后面的已经回过「排在第 N 位」了，不用再叠一句「正在查询」
       out = await work;
     } else {
       // WG 的 ships/stats 对大号要 7–11 秒（实测直连与经 Cloudflare 中转都一样，是 WG 侧算得慢），
@@ -132,7 +132,7 @@ export async function handleOneBot(event, env, deps) {
   }
   allowAck = slot.pos === 0;
   if (slot.pos > 0) {
-    await send(isGroup, target, { text: `收到，前面还有 ${slot.pos} 个查询，轮到你马上发结果` }, env).catch(() => {});
+    await send(isGroup, target, { text: `收到，现在排在第 ${slot.pos + 1} 位，请耐心等待` }, env).catch(() => {});
   }
   drain(ck).catch((e) => console.error('[onebot] drain failed:', (e && e.message) || e));
   return { queued: true, pos: slot.pos };
