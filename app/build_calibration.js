@@ -2,7 +2,7 @@
 // 由 population.json 生成：baselines.json / shipmeta.json / calibration.json
 const fs = require('fs');
 const path = require('path');
-const { scoreAccount } = require('./scorer');
+const { scoreAccount, slugify } = require('./scorer');
 
 const ROOT = __dirname;
 const DATA = path.join(ROOT, 'data');
@@ -26,10 +26,7 @@ console.log('baselines:', Object.keys(baseline).length);
 const pop = JSON.parse(fs.readFileSync(path.join(DATA, 'population.json'), 'utf8'));
 const zhNames = JSON.parse(fs.readFileSync(path.join(DATA, 'names_zh_sg.json'), 'utf8'));
 
-const DIA = { 'ü': 'u', 'ä': 'a', 'ö': 'o', 'é': 'e', 'è': 'e', 'ê': 'e', 'á': 'a', 'à': 'a', 'í': 'i', 'ó': 'o', 'ú': 'u', 'ñ': 'n', 'ç': 'c', 'å': 'a', 'ø': 'o', 'æ': 'ae', 'ß': 'ss', 'ō': 'o', 'ū': 'u' };
-const slugify = (s) => String(s || '').toLowerCase()
-  .replace(/[üäöéèêáàíóúñçåøæßōū]/g, (c) => DIA[c] || c)
-  .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+// slugify（变音转写表）统一收敛到 app/scorer.js，与线上运行时同一份实现
 
 const meta = {};
 for (const [sid, e] of Object.entries(pop.shipMeta || {})) {

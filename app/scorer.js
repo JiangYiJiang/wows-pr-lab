@@ -121,6 +121,97 @@ function cdf(sorted, x) {
   return (lo + (x - sorted[lo]) / span) / (sorted.length - 1);
 }
 
+/* ── 变音转写 + 基准查找（server / worker / 单船页共用）──────────────────
+ * 背景：baselines.json 的键来自 wowsdb，其 slug 规则不完全受我们控制；
+ * 而 shipmeta 的 slug 是我们自己 slugify 出来的。转写表一旦漏掉某个变音字母，
+ * 这艘船的 slug 就和基准键对不上 —— 后果是它整条掉出评分（不进分母，等于白打）。
+ * 以前 slugify / DIA 表在 server.js、worker/index.js、build_calibration.js 各有一份，
+ * 容易漂移；现在收敛到 scorer.js 一处，各端共用。
+ */
+
+/* 变音字母转写表：手写覆盖常见写法；其余带组合记号的拉丁扩展字符由 NFD 拆解兜底 */
+const DIA = {
+  // 原有条目（保持不变）
+  'ü': 'u', 'ä': 'a', 'ö': 'o', 'é': 'e', 'è': 'e', 'ê': 'e', 'á': 'a', 'à': 'a',
+  'í': 'i', 'ó': 'o', 'ú': 'u', 'ñ': 'n', 'ç': 'c', 'å': 'a', 'ø': 'o', 'æ': 'ae',
+  'ß': 'ss', 'ō': 'o', 'ū': 'u',
+  // 本次补齐：拉丁扩展（â/ë/ń/ì/ò/ù/ć/š/ž/ï/ĉ/ĝ/ĥ/ĵ/ŝ/ŭ/ŵ/ẑ/ď/ľ/ő/ű/ā/ē/ī 等）
+  'â': 'a', 'ë': 'e', 'ń': 'n', 'ì': 'i', 'ò': 'o', 'ù': 'u', 'ć': 'c', 'š': 's',
+  'ž': 'z', 'ï': 'i', 'ĉ': 'c', 'ĝ': 'g', 'ĥ': 'h', 'ĵ': 'j', 'ŝ': 's', 'ŭ': 'u',
+  'ŵ': 'w', 'ẑ': 'z', 'ď': 'd', 'ľ': 'l', 'ő': 'o', 'ū': 'u', 'ā': 'a', 'ē': 'e',
+  'ī': 'i', 'ą': 'a', 'ă': 'a', 'č': 'c', 'ċ': 'c', 'ę': 'e', 'ě': 'e', 'ğ': 'g',
+  'ġ': 'g', 'ģ': 'g', 'ħ': 'h', 'ĩ': 'i', 'ĭ': 'i', 'į': 'i', 'ı': 'i', 'ķ': 'k',
+  'ĺ': 'l', 'ļ': 'l', 'ł': 'l', 'ņ': 'n', 'ň': 'n', 'ŋ': 'n', 'ŕ': 'r', 'ŗ': 'r',
+  'ř': 'r', 'ś': 's', 'ş': 's', 'ţ': 't', 'ť': 't', 'ŧ': 't', 'ũ': 'u', 'ů': 'u',
+  'ű': 'u', 'ų': 'u', 'ź': 'z', 'ż': 'z', 'đ': 'd', 'ð': 'd', 'þ': 'th', 'œ': 'oe',
+  'ſ': 's', 'ƒ': 'f', 'ĸ': 'k', '’': '', '‘': '', '·': '-',
+};
+
+/** 转写：先按手写表替换，再把 NFD 拆出来的组合记号去掉 */
+function transliterate(s) {
+  let out = '';
+  const lower = String(s || '').toLowerCase();
+  for (const ch of lower) {
+    const rep = DIA[ch];
+    out += rep === undefined ? ch : rep;
+  }
+  return out.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
+/** 英文船名 → slug（与 wowsdb 的 slug 规则对齐：变音字母全部转写成 ASCII） */
+const slugify = (s) => transliterate(s)
+  .replace(/[^a-z0-9]+/g, '-')
+  .replace(/^-+|-+$/g, '');
+
+/** 宽松比较键：两侧都去变音、去非字母数字后剩下的纯字母数字串 */
+const looseKey = (s) => transliterate(s).replace(/[^a-z0-9]+/g, '');
+
+/* 宽松索引按基准表缓存（WeakMap：基准表换了就自动重建，纯内存、无 IO） */
+const looseIndexCache = new WeakMap();
+
+function looseIndex(baselines) {
+  let idx = looseIndexCache.get(baselines);
+  if (idx) return idx;
+  idx = new Map();
+  for (const key of Object.keys(baselines)) {
+    const lk = looseKey(key);
+    if (!lk) continue;
+    const arr = idx.get(lk);
+    if (arr) arr.push(key); else idx.set(lk, [key]);
+  }
+  looseIndexCache.set(baselines, idx);
+  return idx;
+}
+
+/**
+ * 找这艘船的全服基准。
+ * 三层查找，全部是纯查表（无 IO、无网络）：
+ *   ① 精确匹配 baseline[meta.slug]；
+ *   ② 船名（英文/中文）完整转写后再 slug 化 —— 修掉「转写表漏字导致 slug 错配」；
+ *   ③ 宽松索引：两侧都去变音 + 去非字母数字后比较，且只在唯一命中时才认。
+ * 全部 miss 时返回 null —— 真的没有基准的船不会被硬凑出基准。
+ */
+function findBaseline(baselines, meta) {
+  if (!baselines || !meta) return null;
+  const slug = meta.slug;
+  if (slug && baselines[slug]) return baselines[slug];
+
+  const names = [meta.name, meta.zh].filter(Boolean);
+  for (const n of names) {
+    const s = slugify(n);
+    if (s && s !== slug && baselines[s]) return baselines[s];
+  }
+
+  const idx = looseIndex(baselines);
+  for (const cand of [slug, ...names].filter(Boolean)) {
+    const lk = looseKey(cand);
+    if (!lk || lk.length < 5) continue;   // 太短的键容易撞车，宁可放过也不硬凑
+    const hits = idx.get(lk);
+    if (hits && hits.length === 1) return baselines[hits[0]];
+  }
+  return null;
+}
+
 /**
  * 账号评分
  * @param {object} input { ships:[{sid,b,dmg,frags,scout,pot,cap,surv,wins}], meta:{sid:{name,type,tier,nation,idStr}}, }
@@ -150,7 +241,7 @@ function scoreAccount(input, refs) {
     if (!s.b || s.b < MIN_SHIP_BATTLES) continue;
     const m = meta[s.sid];
     if (!m) continue;
-    const base = baseline[m.slug];
+    const base = findBaseline(baseline, m);
     if (!base) continue;
     const { C, z } = shipComposite(s, base, m.type, sigma, weightTable);
     const shrink = s.b / (s.b + SHRINK_K);
@@ -236,4 +327,4 @@ function scoreAccount(input, refs) {
   };
 }
 
-module.exports = { DIMS, DIM_LABEL, WEIGHTS, SHRINK_K, MIN_SHIP_BATTLES, SCORE_MEAN, SCORE_SD, CAL_OFFSET, CAL_SD, probit, shipComposite, scoreAccount, scoreOf, cdf };
+module.exports = { DIMS, DIM_LABEL, WEIGHTS, SHRINK_K, MIN_SHIP_BATTLES, SCORE_MEAN, SCORE_SD, CAL_OFFSET, CAL_SD, probit, shipComposite, scoreAccount, scoreOf, cdf, DIA, transliterate, slugify, looseKey, findBaseline };

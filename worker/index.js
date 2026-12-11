@@ -18,7 +18,7 @@ import portAuth from '../app/portauth.js';
 import snapshot from '../app/snapshot.js';
 import { handleQQ } from './qq/handler.js';
 
-const { scoreAccount, DIMS, WEIGHTS } = scorer;
+const { scoreAccount, DIMS, WEIGHTS, slugify, findBaseline } = scorer;
 const { buildShipDetail } = shipdetail;
 const { buildPk } = pkcompare;
 const { computeFleet } = valuation;
@@ -36,10 +36,8 @@ const TTL_PAYLOAD = 300;
 /** 这些授权态属于临时失败，估值结果不进缓存，好让重新授权后立刻生效 */
 const RETRYABLE_REASON = ['token', 'expired', 'api', 'empty'];
 
-const DIA = { 'ü': 'u', 'ä': 'a', 'ö': 'o', 'é': 'e', 'è': 'e', 'ê': 'e', 'á': 'a', 'à': 'a', 'í': 'i', 'ó': 'o', 'ú': 'u', 'ñ': 'n', 'ç': 'c', 'å': 'a', 'ø': 'o', 'æ': 'ae', 'ß': 'ss', 'ō': 'o', 'ū': 'u' };
-const slugify = (s) => String(s || '').toLowerCase()
-  .replace(/[üäöéèêáàíóúñçåøæßōū]/g, (c) => DIA[c] || c)
-  .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+// slugify（变音转写表）与 findBaseline（基准兜底查找）统一收敛到 app/scorer.js，
+// Node 服务端与 Worker 共用同一份实现，避免两套规则漂移。
 
 /* ---------- 缓存 ---------- */
 async function cacheGet(origin, key) {
@@ -302,7 +300,7 @@ async function queryShip(q, sid, weights, env, ip, origin) {
   const meta = shipMeta[sid];
   if (!meta) return { ok: false, error: '未找到该舰船的版本数据' };
 
-  const base = baselines[meta.slug];
+  const base = findBaseline(baselines, meta);
   if (!base) {
     return {
       ok: false,

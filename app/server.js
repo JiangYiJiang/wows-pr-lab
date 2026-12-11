@@ -8,7 +8,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { scoreAccount, DIMS } = require('./scorer');
+const { scoreAccount, DIMS, slugify, findBaseline } = require('./scorer');
 const { buildShipDetail } = require('./shipdetail');
 const { buildPk } = require('./pkcompare');
 const { computeFleet } = require('./valuation');
@@ -92,10 +92,8 @@ const shipMetaPath = path.join(DATA, 'shipmeta.json');
 const shipMeta = fs.existsSync(shipMetaPath) ? JSON.parse(fs.readFileSync(shipMetaPath, 'utf8')) : {};
 const valuationData = JSON.parse(fs.readFileSync(path.join(DATA, 'valuation.json'), 'utf8'));
 
-const DIA = { 'ü': 'u', 'ä': 'a', 'ö': 'o', 'é': 'e', 'è': 'e', 'ê': 'e', 'á': 'a', 'à': 'a', 'í': 'i', 'ó': 'o', 'ú': 'u', 'ñ': 'n', 'ç': 'c', 'å': 'a', 'ø': 'o', 'æ': 'ae', 'ß': 'ss', 'ō': 'o', 'ū': 'u' };
-const slugify = (s) => String(s || '').toLowerCase()
-  .replace(/[üäöéèêáàíóúñçåøæßōū]/g, (c) => DIA[c] || c)
-  .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+// 变音转写表（slugify）与基准兜底查找（findBaseline）统一收敛到 app/scorer.js，
+// 避免 server / worker / build_calibration 各自一份拷贝、彼此漂移。
 
 const zhNames = (() => {
   try { return JSON.parse(fs.readFileSync(path.join(DATA, 'names_zh_sg.json'), 'utf8')); } catch (e) { return {}; }
@@ -460,7 +458,7 @@ async function queryShip(q, sid, weights, ip) {
   const meta = shipMeta[sid];
   if (!meta) return { ok: false, error: '未找到该舰船的版本数据' };
 
-  const base = baseline[meta.slug];
+  const base = findBaseline(baseline, meta);
   if (!base) return { ok: false, error: `该舰船暂无全服基准数据（${meta.zh || meta.name}），无法计算评分` };
 
   const detail = buildShipDetail({

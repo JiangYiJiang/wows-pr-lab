@@ -4,7 +4,7 @@
  * 输入：该玩家这艘船的原始 pvp 数据 + 全服同船基准
  * 输出：单船评分、七维对比（含全服百分位）、详细数据
  */
-const { shipComposite, DIMS, SHRINK_K, SCORE_MEAN, SCORE_SD, WEIGHTS } = require('./scorer');
+const { shipComposite, DIMS, SHRINK_K, SCORE_MEAN, SCORE_SD, WEIGHTS, findBaseline } = require('./scorer');
 
 const DIM_META = {
   wr: { label: '胜率', digits: 2, suffix: '%', ratio: 100 },
@@ -60,7 +60,7 @@ function buildShipDetail({ row, rows = [], meta, base, allMeta = {}, baselines =
   let higher = 0, total = 0;
   for (const r of rows) {
     const m = allMeta[r.sid];
-    const b0 = m && baselines[m.slug];
+    const b0 = m && findBaseline(baselines, m);
     if (!b0) continue;
     total++;
     const { C: c } = shipComposite(r, b0, m.type, sigma, weights);
