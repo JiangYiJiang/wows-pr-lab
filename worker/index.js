@@ -585,6 +585,20 @@ export default {
       });
     }
 
+    if (url.pathname === '/api/port/push') {
+      // 前端已经拿到完整港口（浏览器带着本人的 token），直接把 ship id 交上来落快照，
+      // 免得服务端再打一次 WG 的 account/info（那个接口时不时 504 SOURCE_NOT_AVAILABLE）
+      if (request.method !== 'POST') return json({ ok: false, error: '只接受 POST' }, 405);
+      if (!tok || tok.expired) return json({ ok: false, error: '授权已失效，请重新授权' }, 401);
+      let body;
+      try { body = await request.json(); } catch (e) { return json({ ok: false, error: '请求体不是 JSON' }, 400); }
+      const ids = Array.isArray(body && body.ids) ? body.ids.map(Number).filter((x) => Number.isFinite(x) && x > 0) : [];
+      if (!ids.length) return json({ ok: false, error: '缺少 ids' }, 400);
+      await snapshot.write(snapshot.makeStore(env.PORT_SNAP), tok.accountId, ids);
+      console.log('[snap] push', tok.accountId, ids.length);
+      return json({ ok: true, count: ids.length });
+    }
+
     if (url.pathname === '/api/port/sync') {
       // 授权用户主动触发一次「读港口 + 落快照」，WG 抖动时可以重复点
       if (!tok || tok.expired) return json({ ok: false, error: '授权已失效，请重新授权' }, 401);

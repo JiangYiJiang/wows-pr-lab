@@ -63,6 +63,7 @@ function loadAuth() {
       renderAuth(a);
       // 已授权、已同意公开、但平台还没有快照（多半是上次 WG 抽风）→ 自动补一次
       if (a.authorized && a.share === 'on' && !a.snapshotAt) {
+        // 优先让服务端自己读；失败就等这次查询把船池拿回来后再推上去
         fetch('/api/port/sync', { cache: 'no-store' })
           .then((r) => r.json())
           .then((r) => { if (r && r.ok) loadAuth(); })
@@ -183,8 +184,31 @@ function paintTable() {
   }
 }
 
+/**
+ * 授权用户看到的是「本人实时的完整港口」，这时把 ship id 主动交回服务端落快照：
+ * 机器人那边没有浏览器会话，只能靠这份快照拿到同一批船。
+ * 只在 share=on 且这次查询确实是 live 港口时推。
+ */
+function pushPortOnce(d) {
+  try {
+    if (!d || d.source !== 'official-port') return;
+    if (!(d.auth && d.auth.authorized) || d.auth.share !== 'on') return;
+    const ids = (d.ships || []).map((r) => Number(r.sid)).filter((x) => Number.isFinite(x) && x > 0);
+    if (ids.length < 5) return;
+    const sig = ids.length + ':' + ids[0] + ':' + ids[ids.length - 1];
+    if (pushPortOnce.last === sig) return;
+    pushPortOnce.last = sig;
+    fetch('/api/port/push', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids }),
+    }).then((r) => r.json()).then((r) => { if (r && r.ok) loadAuth(); }).catch(() => {});
+  } catch (e) { /* 不打断渲染 */ }
+}
+
 function render(d) {
   const s = d.summary;
+  pushPortOnce(d);
   let src = SOURCE_LABEL[d.source] || '官方战绩船池';
   if (d.source === 'official-snapshot' && d.snapshotAt) src += ' · ' + md(d.snapshotAt);
   const cover = s.missingCount ? ` · ${s.missingCount} 艘未收录单价` : '';

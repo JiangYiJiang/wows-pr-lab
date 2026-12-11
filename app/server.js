@@ -975,6 +975,22 @@ const server = http.createServer(async (req, res) => {
       res.end();
       return;
     }
+    if (url.pathname === '/api/port/push') {
+      const tk = portAuth.openToken(portAuth.readCookie(req.headers.cookie, portAuth.COOKIE_NAME));
+      if (!tk || tk.expired) { res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify({ ok: false, error: '授权已失效，请重新授权' })); return; }
+      let raw = '';
+      for await (const chunk of req) raw += chunk;
+      let body = null;
+      try { body = JSON.parse(raw || '{}'); } catch (e) { body = null; }
+      const ids = Array.isArray(body && body.ids) ? body.ids.map(Number).filter((x) => Number.isFinite(x) && x > 0) : [];
+      if (!ids.length) { res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify({ ok: false, error: '缺少 ids' })); return; }
+      await snapshot.write(snapStore, tk.accountId, ids);
+      console.log('[snap] push', tk.accountId, ids.length);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: true, count: ids.length }));
+      return;
+    }
+
     if (url.pathname === '/api/port/sync') {
       const tk = portAuth.openToken(portAuth.readCookie(req.headers.cookie, portAuth.COOKIE_NAME));
       if (!tk || tk.expired) { res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify({ ok: false, error: '授权已失效，请重新授权' })); return; }
