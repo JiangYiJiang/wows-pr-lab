@@ -134,12 +134,12 @@ export async function handleOneBot(event, env, deps, sender = {}) {
 
   const slot = enqueue(ck, job);
   if (!slot.ok) {
-    await send(isGroup, target, { text: `排队的查询太多了（已经 ${slot.count} 个），等这一波跑完再发吧` }, env).catch(() => {});
+    await send(isGroup, target, { text: `我知道你很急，但你先别急` }, env).catch(() => {});
     return { skipped: 'queue-full' };
   }
   allowAck = slot.pos === 0;
   if (slot.pos > 0) {
-    await send(isGroup, target, { text: `收到，现在排在第 ${slot.pos + 1} 位，请耐心等待` }, env).catch(() => {});
+    await send(isGroup, target, { text: `排队中，目前排在第 ${slot.pos + 1} 位` }, env).catch(() => {});
   }
   drain(ck).catch((e) => console.error('[onebot] drain failed:', (e && e.message) || e));
   return { queued: true, pos: slot.pos };
@@ -173,6 +173,10 @@ function splitBind(rest) {
   if (!s) return { region: 'asia', nick: '' };
   const cut = s.search(/\s/);
   const first = (cut < 0 ? s : s.slice(0, cut)).toLowerCase();
+  // 游戏昵称不含空格，所以「两个词」一定是 区服 + 昵称；区服不认识就直接报错
+  if (cut >= 0 && /^[a-z]{2,4}$/i.test(first) && !REGION_KEYS.has(first)) {
+    return { region: first, nick: s.slice(cut + 1).trim() };
+  }
   if (!REGION_KEYS.has(first)) return { region: 'asia', nick: s };
   return { region: first, nick: cut < 0 ? '' : s.slice(cut + 1).trim() };
 }
@@ -192,24 +196,18 @@ async function run(text, env, deps, origin, ctx = {}) {
 
   if (cmd === 'bind') {
     const { region, nick } = splitBind(rest);
-    if (!nick) return { text: '用法：wws bind asia 你的游戏昵称\n例：wws bind asia JiangYi_HuaiXi' };
-    if (!ctx.userId) return { text: '从这个渠道拿不到你的 QQ 号，绑定功能用不了（私聊我用一次再试）' };
-    if (!REGION_KEYS.has(region)) return { text: `没有叫「${region}」的服务器。可选：asia / eu / com / ru` };
+    if (!nick) return { text: '你的昵称哪去了' };
+    if (!ctx.userId) return { text: '为什么查不到你的qq号' };
+    if (!REGION_KEYS.has(region)) return { text: '你玩的是WG服吗' };
     if (region !== 'asia') {
-      return { text: `${regionName(region)}暂时不支持：PR 的评分基准目前只做了亚服（asia），别的区服算出来的百分位会失真，所以先不给绑。` };
+      return { text: '检测到非亚服玩家，拉黑了' };
     }
     if (!deps.resolve) return { text: '服务端没配昵称解析，绑定功能暂时不可用' };
     const found = await deps.resolve(nick);
-    if (!found) {
-      // 「wws bind moba 某人」这种：区服写错了会被当成昵称的一部分，多给一句提示
-      const firstTok = String(rest || '').trim().split(/\s+/)[0] || '';
-      const looksLikeRegion = /^[a-z]{2,4}$/i.test(firstTok) && String(rest || '').trim().split(/\s+/).length > 1;
-      const hint = looksLikeRegion ? '\n如果第一个词是区服，可选：asia / eu / com / ru' : '';
-      return { text: `找不到昵称「${nick}」的玩家，请检查拼写（需与游戏内完全一致）${hint}` };
-    }
+    if (!found) return { text: '你昵称填对了吗' };
     const old = getBinding(ctx.userId);
     const rec = setBinding(ctx.userId, { id: found.id, name: found.name || nick, region });
-    if (!rec) return { text: '绑定没存下来（服务端写文件失败），稍后再试' };
+    if (!rec) return { text: '服务器炸了' };
     const tail = old ? `\n（原来绑的是 ${old.name}，已经换掉了）` : '';
     return { text: `绑定成功：${rec.name}（${rec.id}）· ${regionName(region)}${tail}` };
   }
@@ -217,9 +215,9 @@ async function run(text, env, deps, origin, ctx = {}) {
   if (cmd === 'unbind') {
     if (!ctx.userId) return { text: '这个渠道拿不到你的 QQ 号，没法解绑' };
     const b = getBinding(ctx.userId);
-    if (!b) return { text: '你还没有绑定过账号。' };
+    if (!b) return { text: '你绑定账号了吗就解绑' };
     delBinding(ctx.userId);
-    return { text: `已解除绑定：${b.name}（${b.id}）` };
+    return { text: `${b.name}（${b.id}）· 亚服` };
   }
 
   if (cmd === 'me') {
@@ -231,19 +229,19 @@ async function run(text, env, deps, origin, ctx = {}) {
   }
 
   if (cmd === 'player') {
-    if (!rest) return { text: '用法：wws 昵称（也可以 @我 直接喊昵称）' };
+    if (!rest) return { text: '你是来消遣我的是吧' };
     const payload = await deps.queryPlayer(rest, null);
     return withCard(payload, playerText(payload, origin), deps, origin);
   }
 
   if (cmd === 'valuation') {
-    if (!rest) return { text: '用法：wws 估值 昵称' };
+    if (!rest) return { text: '你的昵称哪去了' };
     return { text: valuationText(await deps.queryValuation(rest), origin) };
   }
 
   if (cmd === 'pk') {
     const parts = splitPair(rest);
-    if (parts.length < 2) return { text: '用法：wws pk 玩家A 玩家B' };
+    if (parts.length < 2) return { text: '你要和滚母pk吗' };
     return { text: pkText(await deps.queryPk(parts[0], parts[1], null), parts[0], parts[1], origin) };
   }
 
