@@ -67,8 +67,17 @@ function mentionText(raw, selfId) {
  *   普通昵称原样返回 { nick }
  *   @群成员   → 查绑定表，返回 { id, name }；没绑定就返回 { error }
  */
+const SELF_WORDS = ['me', 'my', '我', '自己'];
+
 function resolveTarget(arg, ctx) {
   const s = String(arg || '').trim();
+  // me / 我 / 自己 一律指「发消息的人自己绑定的号」，跟 @人 走同一套查询
+  if (SELF_WORDS.indexOf(s.toLowerCase()) >= 0) {
+    if (!ctx.userId) return { error: '这个渠道拿不到你的 QQ 号，查不了绑定账号' };
+    const mine = getBinding(ctx.userId);
+    if (!mine) return { error: '你还没绑定账号。先发：wws bind asia 你的游戏昵称' };
+    return { id: String(mine.id), name: mine.name };
+  }
   if (!s.includes(MMARK)) return { nick: s };
   const m = new RegExp(`^${MMARK}(\\d+)${MMARK}$`).exec(s);
   if (!m) return { error: '一次只能圈一个人，比两个人用：wws pk @甲 @乙' };

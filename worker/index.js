@@ -66,6 +66,16 @@ async function cachePut(origin, key, data, ttl) {
 }
 
 /* ---------- WG API ---------- */
+/** WG 错误码 → 给玩家看的话术（与 app/server.js 保持一致） */
+const WG_ERR_TEXT = {
+  NOT_ENOUGH_SEARCH_LENGTH: '昵称至少要 3 个字（WG 的搜索接口不接受更短的关键词）',
+  ACCOUNT_NOT_FOUND: '官方那边查不到这个昵称，检查拼写（要和游戏内完全一致）',
+  INVALID_APPLICATION_ID: '服务端的 WG_APP_ID 配置无效',
+  REQUEST_LIMIT_EXCEEDED: '查得太快了，缓一会儿再试',
+  METHOD_NOT_FOUND: 'Wargaming 接口暂时不可用，稍后再试',
+};
+const WG_ERR_NUM = { 407: 'NOT_ENOUGH_SEARCH_LENGTH', 404: 'ACCOUNT_NOT_FOUND', 402: 'INVALID_APPLICATION_ID', 405: 'REQUEST_LIMIT_EXCEEDED', 406: 'METHOD_NOT_FOUND' };
+
 async function api(pathName, params, env, retries = 2) {
   const qs = new URLSearchParams({ application_id: env.WG_APP_ID, ...params });
   for (let i = 0; i <= retries; i++) {
@@ -74,8 +84,17 @@ async function api(pathName, params, env, retries = 2) {
       if (res.status === 429) { await new Promise((r) => setTimeout(r, 800)); continue; }
       const j = await res.json();
       if (j.status !== 'ok') {
-        const err = new Error(`${pathName}: ${j.error && j.error.message}`);
-        err.code = (j.error && j.error.code) || '';
+        const code = (j.error && j.error.code) || '';
+        const msg = (j.error && j.error.message) || '';
+        const friendly = WG_ERR_TEXT[code] || WG_ERR_TEXT[msg] || WG_ERR_TEXT[WG_ERR_NUM[code]];
+        if (friendly) {
+          const e = new Error(friendly);
+          e.code = code;
+          e.fatal = true;
+          throw e;
+        }
+        const err = new Error(`${pathName}: ${msg}`);
+        err.code = code;
         err.fatal = true; // 业务错误（含令牌失效）不重试
         throw err;
       }
