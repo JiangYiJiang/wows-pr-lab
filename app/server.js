@@ -183,10 +183,13 @@ async function fetchRaw(id) {
   const hit = rawCache.get(id);
   if (hit && Date.now() - hit.t < 10 * 60 * 1000) return hit;
 
-  const info = (await api('account/info', { account_id: id }))[id];
+  // 这两个接口互不依赖，并发发出去；串行时多花一整轮往返（线上约 2 秒）
+  const [infoMap, st] = await Promise.all([
+    api('account/info', { account_id: id }),
+    api('ships/stats', { account_id: id }),
+  ]);
+  const info = infoMap[id];
   if (!info) return null;
-
-  const st = await api('ships/stats', { account_id: id });
   // 注意：WG 的 ships/stats 只返回 pvp 汇总，没有 pvp_solo/div2/div3 拆分
   // （account/info 也只给 battles/distance/pvp），所以卡片不做「战斗类型」分表。
   const rows = (st[id] || []).map((s) => {
@@ -227,22 +230,18 @@ async function clanTag(id) {
   return tag;
 }
 
-async function queryPlayer(q, weights, ip) {
-  const cacheKey = 'v2|' + q.toLowerCase() + '|' + (weights ? JSON.stringify(weights) : 'default');
-  const hit = cache.get(cacheKey);
-  if (hit && Date.now() - hit.t < 5 * 60 * 1000) return hit.payload;
-
-  const rl = rateInfo(ip);
-  if (rl.blocked) {
-    const err = new Error("查询太频繁，请 " + rl.wait + " 秒后再试");
-    err.status = 429;
-    throw err;
-  }
-
+/**
+ * 真正干活的一趟：昵称解析 →（账号资料 ∥ 船只战绩 ∥ 公会标签）→ 评分。
+ * 三件事互不依赖，全部并发，把线上的往返次数从 5 次压到 2 次。
+ */
+async function computePlayer(q, weights) {
   const found = await lookup(q);
   if (!found) return { ok: false, error: `找不到昵称「${q}」的玩家，请检查拼写（需与游戏内完全一致）` };
 
-  const raw = await fetchRaw(found.id);
+  const [raw, clan] = await Promise.all([
+    fetchRaw(found.id),
+    clanTag(found.id).catch(() => ''),
+  ]);
   if (!raw) return { ok: false, error: '账号不存在或不可见' };
   const info = raw.info;
   const rows = raw.rows;
@@ -250,14 +249,15 @@ async function queryPlayer(q, weights, ip) {
   await ensureMeta(rows.map((s) => s.sid));
 
   const score = scoreAccount({ ships: rows, meta: shipMeta }, { baseline, sigma, calibration, weights: weights || undefined });
-  const pvp = info.statistics.pvp || {};
-  const clan = await clanTag(info.account_id);
+  // 有的号把战绩设成隐藏，WG 会直接返回 statistics: null，这里必须兜住（以前会 500）
+  const stats = info.statistics || {};
+  const pvp = stats.pvp || {};
 
-  const payload = {
+  return {
     ok: true,
     player: {
       id: info.account_id, name: info.nickname, hidden: !!info.hidden_profile,
-      battles: info.statistics.battles, created: info.created_at, lastBattle: info.last_battle_time,
+      battles: stats.battles || 0, created: info.created_at, lastBattle: info.last_battle_time,
       clan,
       pvp: {
         battles: pvp.battles || 0, winrate: pvp.battles ? (pvp.wins / pvp.battles) * 100 : 0,
@@ -280,7 +280,48 @@ async function queryPlayer(q, weights, ip) {
     },
     candidates: found.candidates,
   };
-  cache.set(cacheKey, { t: Date.now(), payload });
+}
+
+const FRESH_MS = 5 * 60 * 1000;   // 5 分钟内直接命中
+const STALE_MS = 30 * 60 * 1000;  // 5~30 分钟：先给旧数据，后台顺手刷新
+const inflight = new Map();       // cacheKey -> Promise，同一玩家并发只打一次 WG
+
+async function queryPlayer(q, weights, ip) {
+  const cacheKey = 'v2|' + q.toLowerCase() + '|' + (weights ? JSON.stringify(weights) : 'default');
+  const hit = cache.get(cacheKey);
+  if (hit) {
+    const age = Date.now() - hit.t;
+    if (age < FRESH_MS) return hit.payload;
+    if (age < STALE_MS) {
+      // 先回旧的，后台悄悄刷新，别让人干等第二趟
+      if (!hit.refreshing) {
+        hit.refreshing = true;
+        computePlayer(q, weights)
+          .then((p) => { if (p && p.ok) cache.set(cacheKey, { t: Date.now(), payload: p }); })
+          .catch(() => {})
+          .finally(() => { hit.refreshing = false; });
+      }
+      return hit.payload;
+    }
+  }
+
+  // ip 为空表示集群内部调用（QQ 机器人），不做每 IP 限流
+  if (ip != null) {
+    const rl = rateInfo(ip);
+    if (rl.blocked) {
+      const err = new Error("查询太频繁，请 " + rl.wait + " 秒后再试");
+      err.status = 429;
+      throw err;
+    }
+  }
+
+  let task = inflight.get(cacheKey);
+  if (!task) {
+    task = computePlayer(q, weights).finally(() => inflight.delete(cacheKey));
+    inflight.set(cacheKey, task);
+  }
+  const payload = await task;
+  if (payload && payload.ok) cache.set(cacheKey, { t: Date.now(), payload });
   return payload;
 }
 

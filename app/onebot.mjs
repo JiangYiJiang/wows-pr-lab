@@ -18,8 +18,6 @@ import { helpText, playerText, valuationText, pkText, errorText, helpHint } from
 import { parse, splitPair } from '../worker/qq/handler.js';
 
 const MAX_LEN = 1200;
-/** 同一个群两次查询的最小间隔，防刷屏 */
-const COOLDOWN_MS = 3000;
 const DEFAULT_API = 'http://127.0.0.1:3000';
 
 const COMMANDS = new Set([
@@ -29,8 +27,44 @@ const COMMANDS = new Set([
   '帮助', 'help', '指令', '菜单', '?', '？',
 ]);
 
-const lastAt = new Map(); // group_id/user_id -> ts
 const seen = new Set(); // message_id 去重
+
+/* ---- 查询队列 ----
+ * 同一个群/会话严格按到达顺序串行处理；不同会话最多同时跑 GLOBAL_MAX 个，
+ * 免得一次涌进来把 WG 接口打到限流。
+ */
+const QUEUE_MAX = 8;
+const GLOBAL_MAX = 2;
+const queues = new Map(); // key -> { items: [], busy: boolean }
+let running = 0;
+
+function enqueue(key, job) {
+  let q = queues.get(key);
+  if (!q) { q = { items: [], busy: false }; queues.set(key, q); }
+  if (q.items.length >= QUEUE_MAX) return { ok: false, count: q.items.length };
+  q.items.push(job);
+  // 前面还有几个：正在跑的那个 + 已排队的
+  return { ok: true, pos: q.items.length - 1 + (q.busy ? 1 : 0) };
+}
+
+async function drain(key) {
+  const q = queues.get(key);
+  if (!q || q.busy) return;
+  q.busy = true;
+  try {
+    while (q.items.length) {
+      while (running >= GLOBAL_MAX) await new Promise((r) => setTimeout(r, 100));
+      const job = q.items.shift();
+      running++;
+      try { await job(); }
+      catch (e) { console.error('[onebot] job failed:', (e && e.message) || e); }
+      finally { running--; }
+    }
+  } finally {
+    q.busy = false;
+    if (!q.items.length) queues.delete(key);
+  }
+}
 
 /** 收到事件后调用；不返回消息，直接调实现端的发送接口 */
 export async function handleOneBot(event, env, deps) {
@@ -59,24 +93,30 @@ export async function handleOneBot(event, env, deps) {
   const target = isGroup ? event.group_id : event.user_id;
   if (target == null) return { skipped: 'no-target' };
 
-  const now = Date.now();
   const ck = String(target);
-  const prev = lastAt.get(ck) || 0;
-  if (now - prev < COOLDOWN_MS) return { skipped: 'cooldown' };
-  lastAt.set(ck, now);
-
   const origin = String(env.ONEBOT_SITE_ORIGIN || env.QQ_SITE_ORIGIN || '').replace(/\/+$/, '');
-  let out;
-  try {
-    out = await run(text, env, deps, origin);
-  } catch (e) {
-    out = { text: errorText({ error: (e && e.message) || '内部错误' }) };
+
+  const job = async () => {
+    let out;
+    try {
+      out = await run(text, env, deps, origin);
+    } catch (e) {
+      out = { text: errorText({ error: (e && e.message) || '内部错误' }) };
+    }
+    await send(isGroup, target, out, env);
+  };
+
+  const slot = enqueue(ck, job);
+  if (!slot.ok) {
+    await send(isGroup, target, { text: `排队的查询太多了（已经 ${slot.count} 个），等这一波跑完再发吧` }, env).catch(() => {});
+    return { skipped: 'queue-full' };
   }
-
-  await send(isGroup, target, out, env);
-  return { replied: true };
+  if (slot.pos > 0) {
+    await send(isGroup, target, { text: `收到，前面还有 ${slot.pos} 个查询，轮到你马上发结果` }, env).catch(() => {});
+  }
+  drain(ck).catch((e) => console.error('[onebot] drain failed:', (e && e.message) || e));
+  return { queued: true, pos: slot.pos };
 }
-
 /** "/pr 张三" 或 "@我 张三" → 交给 handler 的 parse 逻辑 */
 async function run(text, env, deps, origin) {
   let body = text;
