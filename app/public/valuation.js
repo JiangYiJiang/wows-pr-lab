@@ -59,7 +59,16 @@ function renderAuth(a) {
 function loadAuth() {
   fetch('/api/port/status', { cache: 'no-store' })
     .then((r) => r.json())
-    .then(renderAuth)
+    .then((a) => {
+      renderAuth(a);
+      // 已授权、已同意公开、但平台还没有快照（多半是上次 WG 抽风）→ 自动补一次
+      if (a.authorized && a.share === 'on' && !a.snapshotAt) {
+        fetch('/api/port/sync', { cache: 'no-store' })
+          .then((r) => r.json())
+          .then((r) => { if (r && r.ok) loadAuth(); })
+          .catch(() => {});
+      }
+    })
     .catch(() => {});
 }
 

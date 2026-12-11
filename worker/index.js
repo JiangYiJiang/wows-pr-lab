@@ -585,6 +585,21 @@ export default {
       });
     }
 
+    if (url.pathname === '/api/port/sync') {
+      // 授权用户主动触发一次「读港口 + 落快照」，WG 抖动时可以重复点
+      if (!tok || tok.expired) return json({ ok: false, error: '授权已失效，请重新授权' }, 401);
+      try {
+        const ids = await getPortShipIds(tok.accountId, tok.token, (p, params) => api(p, params, env));
+        if (!ids.length) return json({ ok: false, error: '官方返回的港口列表为空' }, 502);
+        await snapshot.write(snapshot.makeStore(env.PORT_SNAP), tok.accountId, ids);
+        console.log('[snap] sync-ok', tok.accountId, ids.length);
+        return json({ ok: true, count: ids.length, accountId: tok.accountId });
+      } catch (e) {
+        console.log('[snap] sync-failed', tok.accountId, e && e.message);
+        return json({ ok: false, error: e.message || '读取失败' }, 502);
+      }
+    }
+
     if (url.pathname === '/api/snap') {
       // 内部接口：自建 OneBot 那台机器没有 KV，只能来这里取同一份快照
       const key = (request.headers.get('x-snap-key') || '').trim();

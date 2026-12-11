@@ -975,6 +975,24 @@ const server = http.createServer(async (req, res) => {
       res.end();
       return;
     }
+    if (url.pathname === '/api/port/sync') {
+      const tk = portAuth.openToken(portAuth.readCookie(req.headers.cookie, portAuth.COOKIE_NAME));
+      if (!tk || tk.expired) { res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify({ ok: false, error: '授权已失效，请重新授权' })); return; }
+      try {
+        const ids = await getPortShipIds(tk.accountId, tk.token, (p, params) => api(p, params));
+        if (!ids.length) throw new Error('官方返回的港口列表为空');
+        await snapshot.write(snapStore, tk.accountId, ids);
+        console.log('[snap] sync-ok', tk.accountId, ids.length);
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ ok: true, count: ids.length, accountId: tk.accountId }));
+      } catch (e) {
+        console.log('[snap] sync-failed', tk.accountId, e && e.message);
+        res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: e.message || '读取失败' }));
+      }
+      return;
+    }
+
     if (url.pathname === '/api/port/status') {
       const tok = portAuth.openToken(portAuth.readCookie(req.headers.cookie, portAuth.COOKIE_NAME));
       const shareRaw = portAuth.readCookie(req.headers.cookie, portAuth.COOKIE_SHARE);

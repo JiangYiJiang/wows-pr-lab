@@ -28,11 +28,26 @@ function isTokenError(e) {
  * @returns {Promise<number[]>}
  */
 async function getPortShipIds(accountId, accessToken, api) {
-  const data = await api('account/info', {
-    account_id: accountId,
-    access_token: accessToken,
-    extra: 'private.port',
-  });
+  // WG 的 account/info + extra=private.port 偶尔整体返回 504 SOURCE_NOT_AVAILABLE
+  // （社区里常见，过几分钟自己恢复），这里退避重试几次，避免一次抖动就把快照丢掉
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  let data;
+  for (let i = 0; ; i++) {
+    try {
+      data = await api('account/info', {
+        account_id: accountId,
+        access_token: accessToken,
+        extra: 'private.port',
+      });
+      break;
+    } catch (e) {
+      const msg = String((e && e.message) || '');
+      const code = Number(e && e.status) || 0;
+      const retryable = /SOURCE_NOT_AVAILABLE/i.test(msg) || code >= 500;
+      if (!retryable || i >= 2) throw e;
+      await wait(600 * (i + 1) + Math.floor(Math.random() * 300));
+    }
+  }
   const entry = data && (data[accountId] || data[String(accountId)]);
   if (!entry) throw new Error('ACCOUNT_NOT_FOUND');
 
