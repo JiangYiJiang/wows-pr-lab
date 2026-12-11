@@ -279,6 +279,16 @@ w = MAXW · √(total / maxTotal)      MAXW = 430px
 > 老的 NapCat 镜像 2026-11-16 已从 Docker Hub 下架，网上教程大多失效；
 > 实现端的选择与现状见文档第 1 节。
 
+#### 战绩卡片样式
+
+卡片由 `app/card.js` 的 `playerCardSvg()` 手写 SVG、再用 sharp 转 PNG（900×1480，不依赖 Chromium）。自上而下：查询时间 → 昵称/区服/公会/注册时间 + 右上头像 → 评级条 → 五项 KPI → 船只数据 → 等级数据 → 分数分布曲线 → 页脚。
+
+- **彩虹色标尺**：评级条与分数分布曲线共用 `url(#rb)` 线性渐变（红 `#ff6b6b` → 橙 → 黄 → 绿 → 青 → 紫 `#8b7cf6`），左端＝差、右端＝好。评级条按 `T / 3000` 放一根白色游标标出玩家位置。
+- **顶部不显示品牌名**，只留一行「查询于 yyyy-mm-dd hh:mm」（可用 `playerCardSvg` 的 `opt.queriedAt` 指定时间，默认当下）。
+- **头像**：Wargaming 官方 API **不提供**玩家头像（`account/info` 只有 account_id / nickname / 统计等 14 个字段），所以头像靠约定目录内的文件：
+  `app/public/avatar/<account_id>.png`（也认 `.jpg` / `.jpeg` / `.webp`），由 `app/server.js` 的 `avatarDataUri()` 读成 data URI 后交给 SVG 裁圆。
+  没有文件就退回默认的舰影徽章；部署流水线的 rsync 对 `app/public/avatar/` 做了排除，服务器上直接放图不会被覆盖。
+
 ## 接口一览
 
 | 接口 | 返回 | 缓存 |
@@ -288,7 +298,7 @@ w = MAXW · √(total / maxTotal)      MAXW = 430px
 | `GET /api/pk?a=&b=` | 两人 L1 总账 + L2 同船对决 | 5 分钟 |
 | `GET /api/valuation?q=` | 分项汇总、逐船明细、汇率、单价库版本 | 10 分钟 |
 | `GET /api/meta` | 权重、校准参数、样本规模 | — |
-| `GET /card/player?q=` | 战绩卡片 PNG（760×~890，服务端 SVG + sharp 渲染） | 5 分钟 |
+| `GET /card/player?q=` | 战绩卡片 PNG（900×1480，服务端 SVG + sharp 渲染） | 5 分钟 |
 
 `/card/player` 是给机器人用的图（900×~1300–1500）：昵称/区服/公会/注册时间 + 评级条（含距下一评级）+ 五项概况 + 按舰种与按等级的明细表（场数/评分/胜率/伤害/击杀/经验）+ 底部人群分布曲线标出玩家位置。它需要 `sharp`（已在 `dependencies`）和系统 CJK 字体（`fonts-noto-cjk`）；两者缺失时机器人会自动降级回纯文本。
 

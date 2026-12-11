@@ -19,3 +19,6 @@ previews/
 /_*.js
 /_*.png
 /_*.json
+
+# 提交信息临时文件
+/.git-msg*.txt

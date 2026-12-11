@@ -52,6 +52,7 @@ jobs:
             --exclude='previews/' \
             --exclude='pipeline/' \
             --exclude='session/' \
+            --exclude='app/public/avatar/' \
             --exclude='_*.mjs' --exclude='_*.js' --exclude='_*.png' --exclude='_*.json' \
             -e "ssh -i ~/.ssh/deploy_key -p $SSH_PORT -o StrictHostKeyChecking=yes" \
             ./ "$USER@$HOST:$PATH_REMOTE/"

@@ -19,11 +19,43 @@ const { playerCardSvg, renderPng: renderCardPng } = require('./card');
 
 /** 卡片渲染：结果按玩家名缓存 5 分钟，避免群里刷屏时反复渲染 */
 const cardCache = new Map();
+
+/**
+ * 玩家头像：官方 API 不提供头像，只能由站长把图放到 app/public/avatar/<account_id>.<ext>。
+ * 这里读磁盘转成 data URI 交给 SVG（librsvg 不能自己拉网络图）。
+ */
+const AVATAR_DIR = path.join(__dirname, 'public', 'avatar');
+const avatarCache = new Map();
+function avatarDataUri(id) {
+  if (!id) return null;
+  const key = String(id);
+  const hit = avatarCache.get(key);
+  if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.uri;
+  for (const ext of ['png', 'jpg', 'jpeg', 'webp']) {
+    const file = path.join(AVATAR_DIR, key + '.' + ext);
+    try {
+      const st = fs.statSync(file);
+      if (!st.isFile()) continue;
+      const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+      const uri = `data:${mime};base64,${fs.readFileSync(file).toString('base64')}`;
+      avatarCache.set(key, { uri, at: Date.now() });
+      return uri;
+    } catch { /* 没这个文件就试下一种后缀 */ }
+  }
+  avatarCache.set(key, { uri: null, at: Date.now() });
+  return null;
+}
+
 async function renderPlayerCardPng(payload, origin) {
   const key = String((payload.player && payload.player.name) || '') + '|' + (payload.score ? Math.round(payload.score.T) : 0);
   const hit = cardCache.get(key);
   if (hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.png;
-  const svg = playerCardSvg(payload, { origin, dist: calibration.dist || null });
+  const svg = playerCardSvg(payload, {
+    origin,
+    dist: calibration.dist || null,
+    avatar: avatarDataUri(payload.player && payload.player.id),
+    queriedAt: payload.queriedAt || Date.now(),
+  });
   const png = await renderCardPng(svg);
   cardCache.set(key, { png, at: Date.now() });
   if (cardCache.size > 60) cardCache.delete(cardCache.keys().next().value);
@@ -226,11 +258,18 @@ async function fetchRaw(id) {
   if (hit && Date.now() - hit.t < 10 * 60 * 1000) return hit;
 
   // 这两个接口互不依赖，并发发出去；串行时多花一整轮往返（线上约 2 秒）。
-  // 各自独立限时：account/info 很小但偶发卡死，6 秒没回就用单船战绩兜底。
+  // 各自独立限时：腾讯云到 WG 的链路时不时把单船战绩拖到 15 秒以上，
+  // 但宁可慢一点也绝不能拿「空战绩」算出一个假的 PR。
   const [infoMap, st] = await Promise.all([
-    capped(api('account/info', { account_id: id }, 0), 6000),
-    capped(api('ships/stats', { account_id: id }, 0), 12000),
+    capped(api('account/info', { account_id: id }, 0), 12000),
+    capped(api('ships/stats', { account_id: id }, 0), 20000),
   ]);
+  // st 为 null 说明接口超时/失败（不是「这号没船」），此时必须报错而不是降级成空数据
+  if (st == null) {
+    const err = new Error('战绩接口响应超时，请稍后再试');
+    err.status = 504;
+    throw err;
+  }
   const info = (infoMap && infoMap[id]) || null;
   // 注意：WG 的 ships/stats 只返回 pvp 汇总，没有 pvp_solo/div2/div3 拆分
   // （account/info 也只给 battles/distance/pvp），所以卡片不做「战斗类型」分表。
@@ -246,11 +285,8 @@ async function fetchRaw(id) {
     };
   }).filter((s) => s.b > 0);
 
-  // 两边都拿不到才算真失败（账号不存在 / 隐藏战绩且统计接口也没回）
-  if (!info && rows.length === 0) {
-    if (!infoMap && !st) throw new Error('战绩接口超时，请稍后重试');
-    return null;
-  }
+  // 账号接口也没回、同时一条船都解析不出来：账号不存在或不可见
+  if (!info && rows.length === 0) return null;
   const raw = { t: Date.now(), info: info || synthInfo(id, rows), rows };
   rawCache.set(id, raw);
   if (rawCache.size > 50) rawCache.clear();
@@ -307,7 +343,9 @@ async function computePlayer(q, weights) {
   return {
     ok: true,
     player: {
-      id: info.account_id, name: info.nickname, hidden: !!info.hidden_profile,
+      // info 可能是 synthInfo 兜底的（账号接口超时），那时候没有 nickname，用解析出来的名字顶上
+      id: info.account_id || found.id, name: info.nickname || found.name || String(q),
+      hidden: !!info.hidden_profile,
       battles: stats.battles || 0, created: info.created_at, lastBattle: info.last_battle_time,
       clan,
       pvp: {

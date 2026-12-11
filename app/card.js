@@ -225,9 +225,9 @@ function distChart(dist, T, x0, y0, w, h) {
   out.push(`<text x="${X(1500).toFixed(1)}" y="${y0 - 10}" fill="${C.dim2}" font-size="11.5" text-anchor="middle">1500 中位</text>`);
   out.push(`<text x="${x0}" y="${y0 - 10}" fill="${C.dim2}" font-size="11.5">玩家人数</text>`);
 
-  out.push(`<path d="${area}" fill="rgba(76,201,240,0.10)"/>`);
-  out.push(`<path d="${area}" fill="rgba(76,201,240,0.26)" clip-path="url(#tail)"/>`);
-  out.push(`<path d="${line}" fill="none" stroke="${C.cyan}" stroke-width="2.2" stroke-linejoin="round"/>`);
+  out.push(`<g opacity="0.16"><path d="${area}" fill="url(#rb)"/></g>`);
+  out.push(`<g opacity="0.42" clip-path="url(#tail)"><path d="${area}" fill="url(#rb)"/></g>`);
+  out.push(`<path d="${line}" fill="none" stroke="url(#rb)" stroke-width="2.8" stroke-linejoin="round"/>`);
 
   // 玩家标记：竖线 + 曲线上的点 + 跟着点走的标签（避免和中位标签打架）
   out.push(`<line x1="${px.toFixed(1)}" y1="${py.toFixed(1)}" x2="${px.toFixed(1)}" y2="${base}" stroke="${C.gold}" stroke-width="1.6"/>`);
@@ -261,12 +261,14 @@ function playerCardSvg(p, opt = {}) {
   const body = [];
   const padX = 44;
 
-  // ── 顶部品牌 ──────────────────────────────────────────────
-  body.push(`<text x="${padX}" y="54" fill="${C.cyan}" font-size="13" font-weight="700" letter-spacing="2">PR LAB</text>`);
-  body.push(`<text x="${padX + 72}" y="54" fill="${C.dim2}" font-size="13" letter-spacing="2">· WORLD OF WARSHIPS</text>`);
+  // ── 顶部：只保留最后一次查询时间 ──────────────────────────
+  const qAt = opt.queriedAt ? new Date(opt.queriedAt) : new Date();
+  const zz = (n) => String(n).padStart(2, '0');
+  const qTxt = `${qAt.getFullYear()}-${zz(qAt.getMonth() + 1)}-${zz(qAt.getDate())} ${zz(qAt.getHours())}:${zz(qAt.getMinutes())}`;
+  body.push(`<text x="${padX}" y="50" fill="${C.dim2}" font-size="12.5" letter-spacing="0.6">查询于 ${qTxt}</text>`);
 
   // ── 头部：名字 / 区服 / 公会 / 注册时间 + 徽章 ────────────
-  const nameY = 118;
+  const nameY = 106;
   const nameLen = String(name).length;
   const nameSize = nameLen <= 14 ? 40 : nameLen <= 20 ? 34 : 27;
   body.push(`<text x="${padX}" y="${nameY}" fill="${C.text}" font-size="${nameSize}" font-weight="700">${esc(cut(name, 24))}</text>`);
@@ -275,22 +277,34 @@ function playerCardSvg(p, opt = {}) {
   body.push(`<text x="${padX}" y="${nameY + 52}" fill="${C.dim2}" font-size="13.5">所属工会：<tspan fill="${C.text}">${esc(clanTxt)}</tspan></text>`);
   body.push(`<text x="${padX}" y="${nameY + 76}" fill="${C.dim2}" font-size="13.5">注册时间：<tspan fill="${C.text}">${fmtDate(info.created)}</tspan></text>`);
 
-  // 徽章：圆环 + 舰影
-  const ex = W - padX - 44;
-  const ey = nameY - 22;
-  body.push(`<circle cx="${ex}" cy="${ey}" r="44" fill="rgba(76,201,240,0.07)" stroke="url(#iris)" stroke-width="2.4"/>`);
-  body.push(`<g transform="translate(${ex},${ey})" stroke="${C.cyan}" stroke-width="2.2" fill="none" stroke-linejoin="round" stroke-linecap="round">
+  // 右上：玩家头像（有图就贴图并裁成圆），没有就退回舰影徽章
+  const ex = W - padX - 46;
+  const ey = nameY - 20;
+  const ar = 46;
+  if (opt.avatar) {
+    body.push(`<defs><clipPath id="avclip"><circle cx="${ex}" cy="${ey}" r="${ar}"/></clipPath></defs>`);
+    body.push(`<image xlink:href="${esc(opt.avatar)}" x="${ex - ar}" y="${ey - ar}" width="${ar * 2}" height="${ar * 2}" preserveAspectRatio="xMidYMid slice" clip-path="url(#avclip)"/>`);
+    body.push(`<circle cx="${ex}" cy="${ey}" r="${ar}" fill="none" stroke="url(#iris)" stroke-width="2.6"/>`);
+  } else {
+    body.push(`<circle cx="${ex}" cy="${ey}" r="44" fill="rgba(76,201,240,0.07)" stroke="url(#iris)" stroke-width="2.4"/>`);
+    body.push(`<g transform="translate(${ex},${ey})" stroke="${C.cyan}" stroke-width="2.2" fill="none" stroke-linejoin="round" stroke-linecap="round">
     <path d="M -25 8 L -19 21 L 19 21 L 25 8 Z"/>
     <path d="M -14 8 L -14 2 L 14 2 L 14 8"/>
     <path d="M -8 -3 L -8 -9 L 6 -9 L 6 -3"/>
     <path d="M -3 -9 L -3 -16"/>
     <path d="M -30 0 L -25 0 M 25 0 L 30 0"/>
   </g>`);
+  }
 
-  // ── 评级条 ────────────────────────────────────────────────
+  // ── 评级条：彩虹底（红→紫=差→好）+ 玩家位置游标 ────────────
   let y = nameY + 98;
   const bandH = 62;
-  body.push(`<rect x="${padX}" y="${y}" width="${W - padX * 2}" height="${bandH}" rx="14" fill="${t.color}" opacity="0.13"/>`);
+  const bandW = W - padX * 2;
+  body.push(`<rect x="${padX}" y="${y}" width="${bandW}" height="${bandH}" rx="14" fill="url(#rb)" opacity="0.13"/>
+    <rect x="${padX}" y="${y}" width="${bandW}" height="${bandH}" rx="14" fill="none" stroke="url(#rb)" stroke-width="2.5" opacity="0.95"/>`);
+  const markerX = padX + (bandW * Math.max(0, Math.min(3000, T))) / 3000;
+  body.push(`<rect x="${(markerX - 1.5).toFixed(1)}" y="${y - 7}" width="3" height="${bandH + 14}" rx="1.5" fill="#ffffff" opacity="0.85"/>`);
+  body.push(`<circle cx="${markerX.toFixed(1)}" cy="${y - 7}" r="4" fill="#ffffff"/>`);
   body.push(`<rect x="${padX}" y="${y}" width="5" height="${bandH}" rx="2.5" fill="${t.color}"/>`);
   body.push(`<text x="${padX + 22}" y="${y + 40}" fill="${t.color}" font-size="26" font-weight="700">「${t.zh}」</text>`);
   const tagW = 92 + t.zh.length * 26;
@@ -371,13 +385,21 @@ function playerCardSvg(p, opt = {}) {
   body.push(`<text x="${W - padX}" y="${y + 24}" fill="${C.dim2}" font-size="12" text-anchor="end">${new Date().toISOString().slice(0, 10)}</text>`);
   const H = y + 48;
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="${C.bg1}"/><stop offset="1" stop-color="${C.bg2}"/>
     </linearGradient>
     <linearGradient id="iris" x1="0" y1="0" x2="1" y2="0">
       <stop offset="0" stop-color="${C.cyan}"/><stop offset="0.5" stop-color="${C.violet}"/><stop offset="1" stop-color="${C.gold}"/>
+    </linearGradient>
+    <linearGradient id="rb" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ff6b6b"/>
+      <stop offset="0.18" stop-color="#ffa94d"/>
+      <stop offset="0.36" stop-color="#ffd43b"/>
+      <stop offset="0.55" stop-color="#51cf66"/>
+      <stop offset="0.75" stop-color="#4cc9f0"/>
+      <stop offset="1" stop-color="#8b7cf6"/>
     </linearGradient>
   </defs>
   <rect width="${W}" height="${H}" fill="url(#bg)"/>
