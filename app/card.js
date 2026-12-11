@@ -82,7 +82,7 @@ function tierOf(T) {
 function nextTier(T) {
   const v = Number(T || 0);
   const up = [600, 1000, 1350, 1600, 1800, 2000, 2250, 2500].find((x) => x > v);
-  if (!up) return { text: '已是最高档 · 战舰仙人', gap: 0 };
+  if (!up) return { text: `超过最高评级 +${Math.round(v - 2500)}`, gap: 0 };
   return { text: `距离下一评级 +${Math.round(up - v)}`, gap: up - v };
 }
 
@@ -266,7 +266,6 @@ function playerCardSvg(p, opt = {}) {
   const nt = nextTier(T);
   const battles = Number(pvp.battles || s.battles || 0);
   const ships = Number(s.shipsCount || 0);
-  const totalBattles = Number(info.battles || 0);
 
   const body = [];
   const padX = 44;
@@ -275,7 +274,7 @@ function playerCardSvg(p, opt = {}) {
   const qAt = opt.queriedAt ? new Date(opt.queriedAt) : new Date();
   const zz = (n) => String(n).padStart(2, '0');
   const qTxt = `${qAt.getFullYear()}-${zz(qAt.getMonth() + 1)}-${zz(qAt.getDate())} ${zz(qAt.getHours())}:${zz(qAt.getMinutes())}`;
-  body.push(`<text x="${padX}" y="50" fill="${C.dim2}" font-size="12.5" letter-spacing="0.6">查询于 ${qTxt}</text>`);
+  body.push(`<text x="${padX}" y="50" fill="${C.dim2}" font-size="12.5" letter-spacing="0.6">查询时间 ${qTxt}</text>`);
 
   // ── 头部：名字 / 区服 / 公会 / 注册时间 + 徽章 ────────────
   const nameY = 106;
@@ -375,22 +374,11 @@ function playerCardSvg(p, opt = {}) {
   if (ch.svg) {
     body.push(ch.svg);
     y = chartTop + ch.height + 16;
-    body.push(`<text x="${W / 2}" y="${y + 4}" fill="${C.dim}" font-size="13" text-anchor="middle">超过 <tspan fill="${C.cyan}" font-weight="700">${pct.toFixed(2)}%</tspan> 的玩家 · 右侧为更强玩家</text>`);
+    body.push(`<text x="${W / 2}" y="${y + 4}" fill="${C.dim}" font-size="13" text-anchor="middle">超过 <tspan fill="${C.cyan}" font-weight="700">${pct.toFixed(2)}%</tspan> 的玩家</text>`);
     y += 16;
   }
 
-  // 隐藏信息：总场次
-  if (totalBattles && totalBattles !== battles) {
-    body.push(`<text x="${padX}" y="${y + 26}" fill="${C.dim2}" font-size="11.5">含排位/PVE 的总场次 ${num(totalBattles)} · 计入评分的随机战 ${num(battles)} 场 / ${ships} 艘</text>`);
-  }
-
-  // ── 页脚 ──────────────────────────────────────────────────
-  y += 54;
-  const origin = String(opt.origin || 'https://pr.wows-tool.top').replace(/\/+$/, '');
-  body.push(`<line x1="${padX}" y1="${y}" x2="${W - padX}" y2="${y}" stroke="${C.line}"/>`);
-  body.push(`<text x="${padX}" y="${y + 24}" fill="${C.dim2}" font-size="12">数据：Wargaming 官方 API · ${esc(origin.replace(/^https?:\/\//, ''))} · 颜色 = 相对同级基准（红弱 → 紫强）</text>`);
-  body.push(`<text x="${W - padX}" y="${y + 24}" fill="${C.dim2}" font-size="12" text-anchor="end">${new Date().toISOString().slice(0, 10)}</text>`);
-  const H = y + 48;
+  const H = y + 26;
 
   return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
   <defs>
