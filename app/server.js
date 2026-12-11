@@ -838,8 +838,12 @@ const server = http.createServer(async (req, res) => {
         queryPk: (qa, qb, weights) => queryPk(qa, qb, weights, null),
         queryValuation: (q) => queryValuation(q, null),
         renderCard: (payload, origin) => renderPlayerCardPng(payload, origin || url.origin),
+        // 绑定用：昵称 → { id, name }
+        resolve: (q) => lookup(q),
       };
-      handleOneBot(event, envShim, deps)
+      // 绑定需要知道是谁发的消息（群里的发送者，不是群号）
+      const sender = { userId: String(event.user_id || event.sender?.user_id || ''), groupId: String(event.group_id || '') };
+      handleOneBot(event, envShim, deps, sender)
         .then((r) => { if (r && r.skipped && r.skipped !== 'not-for-me') console.log('[onebot] skipped:', r.skipped); })
         .catch((e) => console.error('[onebot] handle error:', e && e.message));
       return;

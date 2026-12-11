@@ -16,6 +16,7 @@
 
 import { helpText, playerText, valuationText, pkText, errorText, helpHint } from '../worker/qq/format.js';
 import { parse, splitPair } from '../worker/qq/handler.js';
+import { REGION_KEYS, regionName, getBinding, setBinding, delBinding } from './bind.mjs';
 
 const MAX_LEN = 1200;
 const DEFAULT_API = 'http://127.0.0.1:3000';
@@ -70,7 +71,7 @@ async function drain(key) {
 }
 
 /** 收到事件后调用；不返回消息，直接调实现端的发送接口 */
-export async function handleOneBot(event, env, deps) {
+export async function handleOneBot(event, env, deps, sender = {}) {
   if (!event || event.post_type !== 'message') return { skipped: 'not-message' };
   if (event.message_type !== 'group' && event.message_type !== 'private') return { skipped: 'unsupported-type' };
 
@@ -96,6 +97,9 @@ export async function handleOneBot(event, env, deps) {
   const target = isGroup ? event.group_id : event.user_id;
   if (target == null) return { skipped: 'no-target' };
 
+  // 绑定要的是「发消息的人」，不是群号；sender 没传就从事件里取
+  const userId = String(sender.userId || event.user_id || (event.sender && event.sender.user_id) || '');
+
   const ck = String(target);
   const origin = String(env.ONEBOT_SITE_ORIGIN || env.QQ_SITE_ORIGIN || '').replace(/\/+$/, '');
 
@@ -103,7 +107,7 @@ export async function handleOneBot(event, env, deps) {
   const job = async () => {
     let out;
     const work = (async () => {
-      try { return await run(text, env, deps, origin); }
+      try { return await run(text, env, deps, origin, { userId }); }
       catch (e) { return { text: errorText({ error: (e && e.message) || '内部错误' }) }; }
     })();
     if (!allowAck) {
@@ -138,8 +142,31 @@ export async function handleOneBot(event, env, deps) {
   drain(ck).catch((e) => console.error('[onebot] drain failed:', (e && e.message) || e));
   return { queued: true, pos: slot.pos };
 }
+/** 有渲染器就发图片，失败/没装就退回文字 */
+async function withCard(payload, text, deps, origin) {
+  if (payload && payload.ok && deps.renderCard) {
+    try {
+      const png = await deps.renderCard(payload, origin);
+      if (png && png.length) return { text, image: png };
+    } catch (e) {
+      console.error('[onebot] render card failed:', e && e.message);
+    }
+  }
+  return { text };
+}
+
+/** `wws bind asia 昵称` 的参数解析：第一个词是区服就吃掉，剩下的整段当昵称 */
+function splitBind(rest) {
+  const s = String(rest || '').trim();
+  if (!s) return { region: 'asia', nick: '' };
+  const cut = s.search(/\s/);
+  const first = (cut < 0 ? s : s.slice(0, cut)).toLowerCase();
+  if (!REGION_KEYS.has(first)) return { region: 'asia', nick: s };
+  return { region: first, nick: cut < 0 ? '' : s.slice(cut + 1).trim() };
+}
+
 /** "/pr 张三" 或 "@我 张三" → 交给 handler 的 parse 逻辑 */
-async function run(text, env, deps, origin) {
+async function run(text, env, deps, origin, ctx = {}) {
   let body = text;
   // 以指令开头才走 parse；否则是纯昵称（被 @ 时）
   const head = body.split(/\s/)[0].replace(/^[/／、。．.]+/, '').toLowerCase();
@@ -151,20 +178,50 @@ async function run(text, env, deps, origin) {
 
   if (!cmd || cmd === 'help') return { text: helpText(origin) };
 
+  if (cmd === 'bind') {
+    const { region, nick } = splitBind(rest);
+    if (!nick) return { text: '用法：wws bind asia 你的游戏昵称\n例：wws bind asia JiangYi_HuaiXi' };
+    if (!ctx.userId) return { text: '从这个渠道拿不到你的 QQ 号，绑定功能用不了（私聊我用一次再试）' };
+    if (!REGION_KEYS.has(region)) return { text: `没有叫「${region}」的服务器。可选：asia / eu / com / ru` };
+    if (region !== 'asia') {
+      return { text: `${regionName(region)}暂时不支持：PR 的评分基准目前只做了亚服（asia），别的区服算出来的百分位会失真，所以先不给绑。` };
+    }
+    if (!deps.resolve) return { text: '服务端没配昵称解析，绑定功能暂时不可用' };
+    const found = await deps.resolve(nick);
+    if (!found) {
+      // 「wws bind moba 某人」这种：区服写错了会被当成昵称的一部分，多给一句提示
+      const firstTok = String(rest || '').trim().split(/\s+/)[0] || '';
+      const looksLikeRegion = /^[a-z]{2,4}$/i.test(firstTok) && String(rest || '').trim().split(/\s+/).length > 1;
+      const hint = looksLikeRegion ? '\n如果第一个词是区服，可选：asia / eu / com / ru' : '';
+      return { text: `找不到昵称「${nick}」的玩家，请检查拼写（需与游戏内完全一致）${hint}` };
+    }
+    const old = getBinding(ctx.userId);
+    const rec = setBinding(ctx.userId, { id: found.id, name: found.name || nick, region });
+    if (!rec) return { text: '绑定没存下来（服务端写文件失败），稍后再试' };
+    const tail = old ? `\n（原来绑的是 ${old.name}，已经换掉了）` : '';
+    return { text: `绑定成功：${rec.name}（${rec.id}）· ${regionName(region)}\n以后发 wws me 就能查这张卡。${tail}` };
+  }
+
+  if (cmd === 'unbind') {
+    if (!ctx.userId) return { text: '这个渠道拿不到你的 QQ 号，没法解绑' };
+    const b = getBinding(ctx.userId);
+    if (!b) return { text: '你还没有绑定过账号。' };
+    delBinding(ctx.userId);
+    return { text: `已解除绑定：${b.name}（${b.id}）` };
+  }
+
+  if (cmd === 'me') {
+    if (!ctx.userId) return { text: '这个渠道拿不到你的 QQ 号，查不了绑定账号' };
+    const b = getBinding(ctx.userId);
+    if (!b) return { text: '你还没绑定账号。先发：wws bind asia 你的游戏昵称' };
+    const payload = await deps.queryPlayer(String(b.id), null);
+    return withCard(payload, playerText(payload, origin), deps, origin);
+  }
+
   if (cmd === 'player') {
     if (!rest) return { text: '用法：wws 昵称（也可以 @我 直接喊昵称）' };
     const payload = await deps.queryPlayer(rest, null);
-    const text = playerText(payload, origin);
-    // 有渲染器就发图片，失败/没装就退回文字
-    if (payload && payload.ok && deps.renderCard) {
-      try {
-        const png = await deps.renderCard(payload, origin);
-        if (png && png.length) return { text, image: png };
-      } catch (e) {
-        console.error('[onebot] render card failed:', e && e.message);
-      }
-    }
-    return { text };
+    return withCard(payload, playerText(payload, origin), deps, origin);
   }
 
   if (cmd === 'valuation') {

@@ -338,9 +338,14 @@ https://bot.wows-tool.top/api/qq/webhook
 | `wws 昵称` | `/pr` `pr` `查询` `评级` `rating` `ps`（也可以直接喊昵称） |
 | `wws 估值 昵称` | `/估值` `估值` `估价` `资产` `zd` `valuation` |
 | `wws pk A B` | `/pk` `pk` `vs` `对比` `compare`（支持 `A vs B`、`A、B`） |
+| `wws bind asia 昵称` | `bind` `绑定` |
+| `wws me` | `me` |
+| `wws unbind` | `unbind` `解绑` |
 | `wws 帮助` | `/帮助` `帮助` `help` `指令` `菜单` `?` |
 
 首词 `wws`（`wwsbot` 也认）是主触发词；第二个词若是上面的指令就走对应查询，否则整段当作昵称。昵称本身叫「估值」这类词时，用 `wws pr 估值` 显式指定。
+
+> `bind` / `me` / `unbind` 需要本地存储，**官方平台这条通道不提供**（Worker 是无状态的），会提示改用自建 OneBot 通道。
 
 ---
 

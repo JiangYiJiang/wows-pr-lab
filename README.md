@@ -240,9 +240,29 @@ w = MAXW · √(total / maxTotal)      MAXW = 430px
 | `wws 昵称` | 评级 T 分与七维 | `/?q=昵称` |
 | `wws 估值 昵称` | 港区资产估值 | `/valuation?q=昵称` |
 | `wws pk A B` | 两位玩家对比 | `/pk?a=A&b=B` |
+| `wws bind asia 昵称` | 把这个 QQ 号绑定到游戏账号 | — |
+| `wws me` | 查自己绑定的账号（同 `wws 昵称` 的卡片） | `/?q=昵称` |
+| `wws unbind` | 解除绑定 | — |
 | `wws 帮助` | 指令列表 | — |
 
 直接 @机器人 喊一个昵称（不带 `wws`）也按评级处理；旧写法 `/pr`、`/估值`、`/pk`、`/帮助` 与 `查询`、`估值`、`pk` 等中文别名仍然可用。
+
+#### 绑定账号（`wws bind` / `wws me`）
+
+一条群消息就能把 QQ 号和游戏账号挂上，之后发 `wws me` 直接出一张自己的卡，不用每次打昵称：
+
+```
+wws bind asia JiangYi_HuaiXi     →  绑定成功：JiangYi_HuaiXi（2029861378）· 亚服
+wws me                          →  该账号的战绩卡片
+wws unbind                      →  已解除绑定
+```
+
+- **只有亚服**。PR 的评分基准（`app/data/baselines.json` 与 `calibration.json`）是按亚服玩家样本拟合的，别的区服算出来的百分位没有意义，所以 `wws bind eu` 会被直接拒掉并说明原因。
+- **第一个词不是区服时整段都当昵称**，所以带空格的昵称也能绑；`wws bind 某人` 与 `wws bind asia 某人` 等价。
+- **判定依据是发消息的人**（事件里的 `user_id`），不是群号，所以在哪个群绑定都能在别的群用 `wws me`。
+- 存储走 `app/bind.mjs`，一个 JSON 文件（默认 `data/bindings.json`，可用 `BIND_FILE` 覆盖）。部署流水线的 rsync 排除了 `data/`，`--delete` 不会把线上绑定冲掉。
+- 绑定那一刻会把昵称解析成 `account_id` 存下来，所以之后昵称改了也不影响 `wws me`。
+- 官方平台那条通道（Cloudflare Worker）是**无状态**的，存不了文件，`wws bind` 会提示改用自建 OneBot 通道。
 
 #### 实现要点
 

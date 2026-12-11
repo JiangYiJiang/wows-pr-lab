@@ -6,6 +6,7 @@ node_modules/
 pipeline/
 session/
 previews/
+data/
 
 # 根目录的历史交付物
 /*.html

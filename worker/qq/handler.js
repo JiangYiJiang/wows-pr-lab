@@ -29,6 +29,11 @@ const ALIAS = {
   vs: 'pk',
   对比: 'pk',
   compare: 'pk',
+  bind: 'bind',
+  绑定: 'bind',
+  me: 'me',
+  解绑: 'unbind',
+  unbind: 'unbind',
   帮助: 'help',
   help: 'help',
   指令: 'help',
@@ -147,6 +152,11 @@ async function run(text, env, deps, ip, origin) {
     const parts = splitPair(rest);
     if (parts.length < 2) return '用法：wws pk 玩家A 玩家B';
     return pkText(await deps.queryPk(parts[0], parts[1], null, env, ip, origin), parts[0], parts[1], origin);
+  }
+
+  if (cmd === 'bind' || cmd === 'me' || cmd === 'unbind') {
+    // 绑定依赖本机文件存储，Cloudflare Worker 上是无状态的，只能走自建的 OneBot 通道
+    return '绑定功能只在自建 OneBot 通道（腾讯云那台）可用，官方机器人通道暂不支持。\n那边发：wws bind asia 你的昵称';
   }
 
   return helpHint(origin);
