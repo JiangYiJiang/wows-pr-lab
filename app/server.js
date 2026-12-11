@@ -57,6 +57,7 @@ const zhNames = (() => {
 
 const cache = new Map(); // q -> {t, payload}
 const rawCache = new Map(); // account_id -> {t, info, rows}
+const idCache = new Map(); // 昵称小写 -> {found, t}，省掉重复查询的一次 account/list 往返
 
 // 港口船池快照：本地没有 KV，退化为进程内 Map
 const snapStore = snapshot.makeStore(null);
@@ -121,7 +122,7 @@ async function ensureMeta(ids) {
  *   若先按 account_id 解析，就会去查一个「碰巧同号」的账号、或者直接查不到人。
  *   所以纯数字也先做一次「完全同名」昵称匹配，命中了按昵称走，没命中才当 account_id。
  */
-async function lookup(q) {
+async function lookupRaw(q) {
   const numeric = /^\d{5,}$/.test(q);
   // 非 ASCII 昵称（国服常见）WG 的 account/list 会直接报 INVALID_SEARCH，先跳过这步
   if (/^[\x21-\x7E]+$/.test(q)) {
@@ -134,25 +135,36 @@ async function lookup(q) {
       } catch (e) { exact = null; }
       if (exact) return { id: exact.account_id, name: exact.nickname, by: 'nickname' };
     } else {
-      // 昵称优先：WoWS 昵称全局唯一，玩家通常也只知道昵称
-      for (const type of ['exact', 'startswith']) {
-        const list = await api('account/list', { search: q, type, limit: 20 });
-        if (list && list.length) {
-          const exact = list.find((x) => x.nickname.toLowerCase() === q.toLowerCase());
-          const pick = exact || list[0];
-          return {
-            id: pick.account_id,
-            name: pick.nickname,
-            candidates: list.length > 1 ? list.map((x) => x.nickname) : undefined,
-            by: 'nickname',
-          };
-        }
+      // 一次 startswith 就够：完全同名的一定在这一批里，优先取它（省掉一次 exact 往返）
+      const list = await api('account/list', { search: q, type: 'startswith', limit: 20 });
+      if (list && list.length) {
+        const exact = list.find((x) => x.nickname.toLowerCase() === q.toLowerCase());
+        const pick = exact || list[0];
+        return {
+          id: pick.account_id,
+          name: pick.nickname,
+          candidates: list.length > 1 ? list.map((x) => x.nickname) : undefined,
+          by: 'nickname',
+        };
       }
     }
   }
   // 纯数字兜底当 account_id（真正的 ID 查询走这里）
   if (numeric) return { id: Number(q), name: null, by: 'id' };
   return null;
+}
+
+/** lookupRaw 外面套一层 24 小时的昵称→账号缓存：老玩家重复查询连 account/list 都不用打 */
+async function lookup(q) {
+  const key = String(q).toLowerCase();
+  const hit = idCache.get(key);
+  if (hit && Date.now() - hit.t < 24 * 3600 * 1000) return hit.found;
+  const found = await lookupRaw(q);
+  if (found) {
+    idCache.set(key, { found, t: Date.now() });
+    if (idCache.size > 2000) idCache.clear();
+  }
+  return found;
 }
 
 function parseWeights(raw) {
@@ -217,13 +229,17 @@ async function clanTag(id) {
   if (hit && Date.now() - hit.t < 24 * 3600 * 1000) return hit.tag;
   let tag = '';
   try {
+    // extra=clan 会直接把公会对象（含 tag）带回来，省掉一次 clans/info 往返
     const ac = await api('clans/accountinfo', { account_id: id, extra: 'clan' });
     const info = (ac && ac[id]) || {};
-    const clanId = info.clan_id || (info.clan && info.clan.clan_id);
-    if (clanId) {
-      const ci = await api('clans/info', { clan_id: clanId });
-      const c = ci && ci[clanId];
-      if (c && c.tag) tag = c.tag;
+    tag = (info.clan && info.clan.tag) || '';
+    if (!tag) {
+      const clanId = info.clan_id || (info.clan && info.clan.clan_id);
+      if (clanId) {
+        const ci = await api('clans/info', { clan_id: clanId });
+        const c = ci && ci[clanId];
+        if (c && c.tag) tag = c.tag;
+      }
     }
   } catch (e) { tag = ''; }
   clanCache.set(id, { tag, t: Date.now() });
