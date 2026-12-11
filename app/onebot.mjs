@@ -104,6 +104,8 @@ export async function handleOneBot(event, env, deps, sender = {}) {
   const origin = String(env.ONEBOT_SITE_ORIGIN || env.QQ_SITE_ORIGIN || '').replace(/\/+$/, '');
 
   let allowAck = true;
+  // 绑定时换个说法，别让人以为是在查战绩
+  const ackText = peekCmd(text) === 'bind' ? '正在绑定，稍等…' : '正在查询，稍等…';
   const job = async () => {
     let out;
     const work = (async () => {
@@ -121,7 +123,7 @@ export async function handleOneBot(event, env, deps, sender = {}) {
       const first = await Promise.race([work, ack]);
       clearTimeout(timer);
       if (first === ACK) {
-        await send(isGroup, target, { text: '正在查询，稍等…' }, env).catch(() => {});
+        await send(isGroup, target, { text: ackText }, env).catch(() => {});
         out = await work;
       } else {
         out = first;
@@ -142,6 +144,16 @@ export async function handleOneBot(event, env, deps, sender = {}) {
   drain(ck).catch((e) => console.error('[onebot] drain failed:', (e && e.message) || e));
   return { queued: true, pos: slot.pos };
 }
+/** 提前看一眼这条消息会被解析成哪个指令（给「正在xx，稍等…」挑措辞用） */
+function peekCmd(text) {
+  const head = String(text).split(/\s/)[0].replace(/^[/／、。．.]+/, '').toLowerCase();
+  try {
+    return parse(COMMANDS.has(head) ? text : '/pr ' + text).cmd;
+  } catch {
+    return '';
+  }
+}
+
 /** 有渲染器就发图片，失败/没装就退回文字 */
 async function withCard(payload, text, deps, origin) {
   if (payload && payload.ok && deps.renderCard) {
@@ -199,7 +211,7 @@ async function run(text, env, deps, origin, ctx = {}) {
     const rec = setBinding(ctx.userId, { id: found.id, name: found.name || nick, region });
     if (!rec) return { text: '绑定没存下来（服务端写文件失败），稍后再试' };
     const tail = old ? `\n（原来绑的是 ${old.name}，已经换掉了）` : '';
-    return { text: `绑定成功：${rec.name}（${rec.id}）· ${regionName(region)}\n以后发 wws me 就能查这张卡。${tail}` };
+    return { text: `绑定成功：${rec.name}（${rec.id}）· ${regionName(region)}${tail}` };
   }
 
   if (cmd === 'unbind') {
