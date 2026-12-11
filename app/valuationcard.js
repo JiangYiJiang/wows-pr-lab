@@ -14,7 +14,14 @@ const W = CARD_WIDTH;
 const PAD = 44;
 const INNER = W - PAD * 2;
 
-const ROUND = 640;              // 每张圆的绘制边长
+const ROUND = 660;              // 每张圆的绘制边长
+const LEGEND_W = 300;           // 右侧图例列宽
+const GROUP_GAP = 60;           // 圆与图例之间的空隙
+// 整组（圆 + 图例）居中，圆在视觉上更重，左侧留白比右侧多 20px
+const GROUP_W = ROUND + GROUP_GAP + LEGEND_W;
+const ROUND_X = Math.round((W - GROUP_W) / 2) + 10;
+const LEGEND_X = ROUND_X + ROUND + GROUP_GAP;
+const RIGHT_EDGE = LEGEND_X + LEGEND_W;
 const ROUND_GAP = 34;           // 圆与圆之间的留白
 const TITLE_H = 40;             // 圆上方的标题行高
 
@@ -30,34 +37,26 @@ function fmtDate(ts) {
   return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
 }
 
-/** 一行图例：色点 + 名称 + 占比 + 艘数，超出内宽自动换行 */
-function legendRows(items, y) {
+/** 右侧竖排图例：色点 + 名称 + 占比 + 艘数，整体相对圆垂直居中 */
+function legendColumn(items, x, yStart, roundH) {
+  const ROW = 44;
+  const NAME_FS = 22;
+  const PCT_FS = 22;
+  const CNT_FS = 17;
+  const h = items.length * ROW;
+  const y0 = yStart + Math.max(0, (roundH - h) / 2);
   const out = [];
-  const gap = 30;
-  const ROW = 34;
-  const NAME_FS = 16.5;
-  let x = 0;
-  let row = 0;
-  for (const it of items) {
-    const nameW = it.name.length * NAME_FS * 0.95;
+  items.forEach((it, i) => {
+    const yy = y0 + i * ROW + 6;
+    out.push('<circle cx="' + (x + 8) + '" cy="' + (yy - 7.5).toFixed(1) + '" r="7.5" fill="' + it.color + '"/>');
+    out.push('<text x="' + (x + 28) + '" y="' + yy.toFixed(1) + '" fill="' + C.dim + '" font-size="' + NAME_FS + '">' + esc(it.name) + '</text>');
     const pctTxt = it.pct.toFixed(1) + '%';
-    const pctW = pctTxt.length * 9.2;
-    const cntTxt = it.count + ' 艘';
-    const cntW = cntTxt.length * 8.6;
-    const w = 16 + 8 + nameW + 14 + pctW + 14 + cntW + gap;
-    if (x > 0 && x + w > INNER + PAD) { x = 0; row += 1; }
-    const left = PAD + x;
-    const yy = y + row * ROW;
-    out.push('<circle cx="' + (left + 6).toFixed(1) + '" cy="' + (yy - 5.5).toFixed(1) + '" r="6" fill="' + it.color + '"/>');
-    out.push('<text x="' + (left + 20).toFixed(1) + '" y="' + yy.toFixed(1) + '" fill="' + C.dim +
-      '" font-size="' + NAME_FS + '">' + esc(it.name) + '</text>');
-    out.push('<text x="' + (left + 20 + nameW + 14).toFixed(1) + '" y="' + yy.toFixed(1) + '" fill="' + C.text +
-      '" font-size="' + NAME_FS + '" font-weight="700">' + pctTxt + '</text>');
-    out.push('<text x="' + (left + 20 + nameW + 14 + pctW + 14).toFixed(1) + '" y="' + yy.toFixed(1) +
-      '" fill="' + C.dim2 + '" font-size="13.5">' + cntTxt + '</text>');
-    x += w;
-  }
-  return { svg: out.join(''), height: ROW * (row + 1) };
+    out.push('<text x="' + (x + 150) + '" y="' + yy.toFixed(1) + '" fill="' + C.text +
+      '" font-size="' + PCT_FS + '" font-weight="700">' + pctTxt + '</text>');
+    out.push('<text x="' + (x + 244) + '" y="' + yy.toFixed(1) + '" fill="' + C.dim2 +
+      '" font-size="' + CNT_FS + '">' + it.count + ' 艘</text>');
+  });
+  return { svg: out.join(''), height: h };
 }
 
 function valuationCardSvg(d, opt = {}) {
@@ -113,24 +112,24 @@ function valuationCardSvg(d, opt = {}) {
   /* 四张圆，从上到下一字排开 */
   let y = 336;
   for (const cfg of CHARTS) {
-    const res = chartSvg(ships, cfg.key, { minFont: 26, minPct: 17, maxFont: 46 });
+    const res = chartSvg(ships, cfg.key, { minFont: 30, minPct: 20, maxFont: 54 });
 
-    body.push('<text x="' + PAD + '" y="' + (y + 14) + '" fill="' + C.dim + '" font-size="' + F.section +
+    body.push('<text x="' + ROUND_X + '" y="' + (y + 14) + '" fill="' + C.dim + '" font-size="' + F.section +
       '" font-weight="700" letter-spacing="1">' + esc(cfg.label) + '</text>');
-    body.push('<line x1="' + (PAD + 84) + '" y1="' + (y + 9) + '" x2="' + (W - PAD) + '" y2="' + (y + 9) +
+    body.push('<line x1="' + (ROUND_X + 84) + '" y1="' + (y + 9) + '" x2="' + RIGHT_EDGE + '" y2="' + (y + 9) +
       '" stroke="' + C.line + '" stroke-width="1"/>');
 
-    const rx = (W - ROUND) / 2;
+    const rx = ROUND_X;
     const ry = y + TITLE_H;
     if (res.svg) {
       body.push('<g transform="translate(' + rx + ',' + ry + ') scale(' + (ROUND / 1000).toFixed(4) + ')">' +
         res.svg.replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '') + '</g>');
     }
 
-    const lg = legendRows(res.legend, ry + ROUND + 34);
+    const lg = legendColumn(res.legend, LEGEND_X, ry, ROUND);
     body.push(lg.svg);
 
-    y = ry + ROUND + 34 + lg.height + ROUND_GAP;
+    y = ry + ROUND + ROUND_GAP;
   }
 
   const H = Math.round(y + 6);
