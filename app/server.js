@@ -130,8 +130,51 @@ const cache = new Map(); // q -> {t, payload}
 const rawCache = new Map(); // account_id -> {t, info, rows}
 const idCache = new Map(); // 昵称小写 -> {found, t}，省掉重复查询的一次 account/list 往返
 
-// 港口船池快照：本地没有 KV，退化为进程内 Map
-const snapStore = snapshot.makeStore(null);
+/**
+ * 港口船池快照：本地没有 KV，用 data/snapshots.json 落盘。
+ * 进程内 Map 会在每次部署重启时丢光，用户「明明点了公开却没有快照」正是这么来的。
+ * 接口与 snapshot.makeStore 一致（get/put/del 都返回 {v, exp} 包装）。
+ */
+function makeFileStore(file) {
+  let data = null;
+  const load = () => {
+    if (data) return data;
+    try { data = JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch (e) { data = {}; }
+    return data;
+  };
+  const save = () => {
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      const tmp = file + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify(data), 'utf8');
+      fs.renameSync(tmp, file);
+    } catch (e) { console.error('[snap] save failed', e.message); }
+  };
+  return {
+    async get(k) {
+      const d = load();
+      const e = d[k];
+      if (!e) return null;
+      if (e.exp && e.exp < Date.now()) { delete d[k]; save(); return null; }
+      return e.v;
+    },
+    async put(k, v, ttl) {
+      const d = load();
+      d[k] = { v, exp: ttl ? Date.now() + ttl * 1000 : 0 };
+      if (Object.keys(d).length > 5000) data = { [k]: d[k] };
+      save();
+    },
+    async del(k) {
+      const d = load();
+      delete d[k];
+      save();
+    },
+  };
+}
+
+// 放在仓库根的 data/（与 bindings.json 同目录）：rsync 排除了它，部署不会抹掉
+const SNAP_FILE = process.env.SNAP_FILE || path.join(__dirname, '..', 'data', 'snapshots.json');
+const snapStore = makeFileStore(SNAP_FILE);
 
 /** 这些授权态属于临时失败，估值结果不进缓存，好让重新授权后立刻生效 */
 const RETRYABLE_REASON = ['token', 'expired', 'api', 'empty'];
@@ -618,7 +661,12 @@ async function queryValuation(q, ip, tok, shareOn) {
         snapshotAt = Math.floor(Date.now() / 1000);
         auth.authorized = true;
         // 本人同意共享时顺手刷新快照；未同意则一个字都不落库
-        if (shareOn === true) await snapshot.write(snapStore, found.id, shipIds);
+        if (shareOn === true) {
+          await snapshot.write(snapStore, found.id, shipIds);
+          console.log('[snap] write', found.id, shipIds.length, 'at', snapshotAt);
+        } else {
+          console.log('[snap] skip-write (share not agreed)', found.id);
+        }
       } else {
         auth.reason = 'empty';
         note = '官方返回的港口列表为空，已退回战绩船池';
@@ -645,6 +693,7 @@ async function queryValuation(q, ip, tok, shareOn) {
 
   // 实时港口拿不到（没授权 / 过期 / 读取失败）时，退到平台上的船池快照
   if (!shipIds.length && snap) {
+    console.log('[snap] read', found.id, snap.ids.length, 'at', snap.at);
     shipIds = snap.ids;
     source = 'official-snapshot';
     snapshotAt = snap.at;
@@ -815,6 +864,24 @@ const server = http.createServer(async (req, res) => {
       // 授权即默认同意平台保存港口快照：机器人没有浏览器会话，只能靠快照拿到港内船池；
       // 已经显式选过「不公开」的尊重原选择
       const curShare = portAuth.readCookie(req.headers.cookie, portAuth.COOKIE_SHARE);
+      // 不依赖前端：授权一结束就自己读一次港口并落快照（分享默认开启）
+      if (curShare !== '0' && cb.accountId) {
+        const sid = Number(cb.accountId);
+        const stk = cb.token;
+        setImmediate(async () => {
+          try {
+            const ids = await getPortShipIds(sid, stk, (pp, params) => api(pp, params));
+            if (ids && ids.length) {
+              await snapshot.write(snapStore, sid, ids);
+              console.log('[snap] write-on-auth', sid, ids.length);
+            } else {
+              console.log('[snap] auth-empty', sid);
+            }
+          } catch (e) {
+            console.log('[snap] auth-read-failed', sid, e && e.message);
+          }
+        });
+      }
       const cookies = [portAuth.cookieHeader(cookie, maxAge, secure), portAuth.redirectCookie('', secure)];
       if (curShare !== '0') cookies.push(portAuth.shareCookie(true, maxAge, secure));
       res.writeHead(302, {
@@ -838,6 +905,23 @@ const server = http.createServer(async (req, res) => {
       }
       const maxAge = tok && tok.expiresAt ? tok.expiresAt - Math.floor(Date.now() / 1000) : portAuth.MAX_TTL;
       const dest = tok ? '/valuation?q=' + encodeURIComponent(tok.nickname || tok.accountId) : '/valuation';
+      if (on && tok) {
+        const sid = Number(tok.accountId);
+        const stk = tok.token;
+        setImmediate(async () => {
+          try {
+            const ids = await getPortShipIds(sid, stk, (pp, params) => api(pp, params));
+            if (ids && ids.length) {
+              await snapshot.write(snapStore, sid, ids);
+              console.log('[snap] write-on-share', sid, ids.length);
+            } else {
+              console.log('[snap] share-empty', sid);
+            }
+          } catch (e) {
+            console.log('[snap] share-read-failed', sid, e && e.message);
+          }
+        });
+      }
       res.writeHead(302, {
         Location: dest,
         'Set-Cookie': portAuth.shareCookie(on, maxAge, secure),
