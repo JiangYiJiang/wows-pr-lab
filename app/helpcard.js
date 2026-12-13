@@ -49,7 +49,7 @@ function helpCardSvg(commands) {
   text(54, y + 78, 'wws @群友', 36, C.cyan, 700);
   text(590, y + 78, 'wws pk me @群友', 36, C.gold, 700);
   const h = y + 140;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${h}" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif">
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${h}" viewBox="0 0 ${W} ${h}">
     <defs><linearGradient id="bg" x2="0" y2="1"><stop stop-color="${C.bg1}"/><stop offset="1" stop-color="${C.bg2}"/></linearGradient>
     <linearGradient id="iris"><stop stop-color="#ff6b6b"/><stop offset=".28" stop-color="${C.gold}"/><stop offset=".52" stop-color="#51cf66"/><stop offset=".76" stop-color="${C.cyan}"/><stop offset="1" stop-color="${C.violet}"/></linearGradient></defs>
     <rect width="100%" height="100%" fill="url(#bg)"/><rect width="100%" height="6" fill="url(#iris)"/>
