@@ -190,7 +190,8 @@ export async function handleOneBot(event, env, deps, sender = {}) {
     await send(isGroup, target, { text: `当前查询队列已满，请稍后重试。` }, env).catch(() => {});
     return { skipped: 'queue-full' };
   }
-  allowAck = slot.pos === 0;
+  // 帮助卡片只在本地渲染，首次加载字体较慢时也无需发送查询提示。
+  allowAck = slot.pos === 0 && command.cmd !== 'help';
   if (slot.pos > 0) {
     await send(isGroup, target, { text: `排队中，目前排在第 ${slot.pos + 1} 位` }, env).catch(() => {});
   }
