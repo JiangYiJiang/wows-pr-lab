@@ -81,3 +81,38 @@ test('无效船池不会覆盖上次快照，撤回后无法读取', async () =>
   await snapshots.remove(store, 42);
   assert.equal(await snapshots.read(store, 42), null);
 });
+
+test('群聊和私聊拒绝旧前缀、中文触发、裸 @ 和无效组合', async () => {
+  for (const message_type of ['group', 'private']) {
+    for (const raw_message of ['?', '？', 'help', 'pr Alpha', '查询', 'wwsbot help', '/wws me',
+      '!wws me', 'wws 查询 Alpha', 'wws 我', 'wws 帮助', 'wws pk 我 Beta', 'wws value 自己',
+      'wws me recent', 'wws pr off', 'wws unbind Alpha', '[CQ:at,qq=5] Alpha']) {
+      const r = await handleOneBot({ ...event, message_type, user_id: 77, self_id: 5, raw_message }, {}, {});
+      assert.equal(r.skipped, 'not-for-me', raw_message);
+    }
+  }
+});
+
+test('Kokomi 绑定、账号查询与本项目估值指令', async () => {
+  const { parseWws, helpWws } = await import('../app/wws.mjs');
+  for (const [text, cmd, rest] of [
+    ['wws', 'help', ''], ['wws bind asia Alpha', 'bind', 'asia Alpha'],
+    ['wws me bind', 'binding', ''], ['wws mebind', 'binding', ''],
+    ['wws me', 'me', ''], ['WWS  ASIA Alpha_2', 'player', 'Alpha_2'],
+    ['wws value me', 'valuation', 'me'], ['wws pk Alpha vs Beta', 'pk', 'Alpha Beta'],
+    ['wws vpk Alpha Beta', 'vpk', 'Alpha Beta'], ['wws unbind', 'unbind', ''],
+  ]) assert.deepEqual(parseWws(text), { cmd, rest });
+  assert.match(helpWws(), /wws me bind/);
+});
+
+test('带 wws 的 QQ 提及保留为目标', async t => {
+  const sent = Promise.withResolvers();
+  t.mock.method(globalThis, 'fetch', async (_, init) => {
+    sent.resolve(JSON.parse(init.body));
+    return Response.json({ retcode: 0 });
+  });
+  const result = await handleOneBot({ ...event, group_id: 19, user_id: 77, self_id: 5,
+    raw_message: 'wws pk Alpha [CQ:at,qq=999999999999999]' }, {}, {});
+  assert.equal(result.queued, true);
+  assert.match((await sent.promise).message[0].data.text, /TA 还没绑定/);
+});

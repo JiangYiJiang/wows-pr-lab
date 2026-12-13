@@ -9,7 +9,7 @@
 | 看七维评分和单船详情 | [查询昵称](https://pr.wows-tool.top/)，再点船名 |
 | 比较两名玩家的共同船表现 | [玩家 PK](https://pr.wows-tool.top/pk) |
 | 查看资产构成或比较两个港口 | [港口估值](https://pr.wows-tool.top/valuation) · [估值 PK](https://pr.wows-tool.top/vpk) |
-| 在 QQ 查询 | [官方机器人](docs/qq-bot-deploy.md) · [OneBot 与账号绑定](docs/onebot-deploy.md) |
+| 在 QQ 查询 | [OneBot 与账号绑定](docs/onebot-deploy.md) |
 
 ## 本地启动
 
@@ -26,13 +26,19 @@ npm start
 
 ## QQ 快速使用
 
-| 指令 | 官方 QQ | OneBot |
-| --- | --- | --- |
-| `wws help` 查看帮助 | 支持 | 支持 |
-| `wws 昵称` 查询评级 | 支持 | 支持 |
-| `wws pk 甲 乙` 比较战绩 | 支持 | 支持 |
-| `wws value 昵称` 查询估值 | 支持 | 支持 |
-| `wws vpk 甲 乙` 比较估值 | 文字与链接 | 图片或文字 |
-| `wws bind asia 昵称` 绑定账号 | 暂未接入 | 支持 |
+生产环境为腾讯云 OneBot + QQ 客户端。群聊、私聊都需要独立的 `wws` 前缀，英文指令不区分大小写。单独 @机器人、中文指令、`/wws` 和 `wwsbot` 均不触发。
+
+| 指令 | 用途 |
+| --- | --- |
+| `wws help` 或 `wws` | 查看帮助 |
+| `wws bind asia Alpha` | 绑定亚服账号 |
+| `wws me bind` | 查看绑定昵称、账号 ID 和区服 |
+| `wws unbind` | 解除绑定 |
+| `wws me` 或 `wws asia Alpha` | 查自己或指定玩家的战绩 |
+| `wws value me` | 估值 |
+| `wws pk me @群友` | 战绩 PK |
+| `wws vpk Alpha Beta` | 估值 PK |
+
+估值和对比的玩家参数可用游戏 ID、`me` 或 QQ 的真实 @群友。后两种需要对应玩家已绑定。旧写法 `wws 昵称` 改用 `wws asia 游戏ID`。
 
 项目仅供个人研究，非商用。数据来自 Wargaming API 和 wowsdb 公开基准。

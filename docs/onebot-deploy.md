@@ -14,7 +14,7 @@
 1. 在 /etc/wows-pr.env 配置 WG_APP_ID、ONEBOT_API_BASE、ONEBOT_SITE_ORIGIN。最后一项填网站公网地址，用于回复链接。
 2. 设置 ONEBOT_TOKEN，并在实现端配置一致的访问令牌和事件上报鉴权。仅在内部网络开放这两个接口。
 3. 执行 `sudo systemctl restart wows-pr`，再用 `sudo journalctl -u wows-pr -f` 观察消息处理。
-4. 在测试群依次发送 `wws help`、`wws bind asia 昵称`、`wws me`。用 `wws vpk 甲 乙` 验证图片回复。测试结束可用 `wws unbind` 解绑。
+4. 在测试群依次发送 `wws help`、`wws bind asia Alpha`、`wws me bind`、`wws me`。用 `wws vpk Alpha Beta` 验证图片回复。测试结束可用 `wws unbind` 解绑。
 
 ## 绑定与快照
 

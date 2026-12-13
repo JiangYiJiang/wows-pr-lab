@@ -28,3 +28,9 @@
 2. 用 `npm start` 检查受影响页面。公共接口还要用 `npm run dev:worker` 对照 Worker 的响应。给 Wrangler 单独配置本地 WG_APP_ID。
 3. 评分改动单独提交，用相同玩家和基准数据对照前后结果。涉及绑定或快照时，覆盖未授权、已授权、快照缺失和上游超时。
 4. 使用 Conventional Commits。推送 main 会触发服务器部署，先读[发布检查](cd-github-actions.md)。
+
+## QQ 指令约定
+
+生产通道为腾讯云 OneBot + QQ 客户端。群聊与私聊统一使用独立的 `wws` 前缀和英文命令，回复保留中文。不要通过 @、标点或昵称兜底触发。
+
+新增功能先比对 Kokomi 同功能的英文命令和参数顺序。账号类使用 `wws me …` 或 `wws asia <ID> …`，例如后续的 `info`、`ship`、`recent`。未实现的命令保持静默。扩展功能保留 `value`、`pk` 和 `vpk`。同步修改 [解析与帮助](../app/wws.mjs)、[使用说明](../README.md) 和 [正反例测试](../tools/regression.test.mjs)。

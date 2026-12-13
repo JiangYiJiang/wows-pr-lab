@@ -9,25 +9,15 @@
  *   - worker/qq/format.js  消息排版（纯字符串函数）
  *   - app/server.js 的 queryPlayer / queryPk / queryValuation
  *
- * 不做的事：全量监听群消息（会刷屏）。只响应两种：
- *   1) 消息里 @ 了机器人自己
- *   2) 消息以已知指令开头（/pr、查询、估值、pk ...）
+ * 群聊和私聊都只接受独立的 wws 前缀，@ 不能代替前缀。
  */
 
-import { valuationPkText, helpText, playerText, valuationText, pkText, errorText, helpHint } from '../worker/qq/format.js';
-import { parse, splitPair } from '../worker/qq/handler.js';
-import { REGION_KEYS, regionName, getBinding, setBinding, delBinding } from './bind.mjs';
+import { valuationPkText, playerText, valuationText, pkText, errorText } from '../worker/qq/format.js';
+import { parseWws, helpWws } from './wws.mjs';
+import { regionName, getBinding, setBinding, delBinding } from './bind.mjs';
 
 const MAX_LEN = 1200;
 const DEFAULT_API = 'http://127.0.0.1:3000';
-
-const COMMANDS = new Set([
-  'wws', 'wwsbot',
-  'pr', '查询', '评级', 'rating', 'ps',
-  '估值', '估价', '资产', 'zd', 'valuation',
-  'pk', 'vs', '对比', 'compare',
-  '帮助', 'help', '指令', '菜单', '?', '？',
-]);
 
 // 按到达时间淘汰，避免整表清空后重复处理最近的消息。
 const seen = new Map();
@@ -78,11 +68,11 @@ function mentionText(raw, selfId) {
  *   普通昵称原样返回 { nick }
  *   @群成员   → 查绑定表，返回 { id, name }；没绑定就返回 { error }
  */
-const SELF_WORDS = ['me', 'my', '我', '自己'];
+const SELF_WORDS = ['me', 'my'];
 
 function resolveTarget(arg, ctx) {
   const s = String(arg || '').trim();
-  // me / 我 / 自己 一律指「发消息的人自己绑定的号」，跟 @人 走同一套查询
+  // me / my 一律指「发消息的人自己绑定的号」，跟 @人 走同一套查询
   if (SELF_WORDS.indexOf(s.toLowerCase()) >= 0) {
     if (!ctx.userId) return { error: '这个渠道拿不到你的 QQ 号，查不了绑定账号' };
     const mine = getBinding(ctx.userId);
@@ -153,12 +143,8 @@ export async function handleOneBot(event, env, deps, sender = {}) {
   const raw = toRawMessage(event);
   const mt = mentionText(raw, selfId);
   const text = stripCq(mt.text).replace(/[\u3000\u00a0]/g, ' ').trim();
-  const mentioned = !!selfId && String(raw).includes(`[CQ:at,qq=${selfId}]`);
-  // 去掉前导的 / 、！ 等符号再判断指令，否则 "/pr 张三" 会被当成闲聊忽略
-  const head = text.replace(/^[/／、。．.！!]+/, '').split(/\s/)[0].toLowerCase();
-
-  if (!text) return { skipped: 'empty' };
-  if (!mentioned && !COMMANDS.has(head)) return { skipped: 'not-for-me' };
+  const command = parseWws(text);
+  if (!command) return { skipped: 'not-for-me' };
 
   const isGroup = event.message_type === 'group';
   const target = isGroup ? event.group_id : event.user_id;
@@ -172,11 +158,11 @@ export async function handleOneBot(event, env, deps, sender = {}) {
 
   let allowAck = true;
   // 绑定时换个说法，别让人以为是在查战绩
-  const ackText = peekCmd(text) === 'bind' ? '正在绑定，稍等…' : '正在查询，稍等…';
+  const ackText = command.cmd === 'bind' ? '正在绑定，稍等…' : '正在查询，稍等…';
   const job = async () => {
     let out;
     const work = (async () => {
-      try { return await run(text, env, deps, origin, { userId, mentions: mt.qqs }); }
+      try { return await run(command, deps, origin, { userId, mentions: mt.qqs }); }
       catch (e) { return { text: errorText({ error: (e && e.message) || '内部错误' }) }; }
     })();
     if (!allowAck) {
@@ -211,16 +197,6 @@ export async function handleOneBot(event, env, deps, sender = {}) {
   drain(ck).catch((e) => console.error('[onebot] drain failed:', (e && e.message) || e));
   return { queued: true, pos: slot.pos };
 }
-/** 提前看一眼这条消息会被解析成哪个指令（给「正在xx，稍等…」挑措辞用） */
-function peekCmd(text) {
-  const head = String(text).split(/\s/)[0].replace(/^[/／、。．.]+/, '').toLowerCase();
-  try {
-    return parse(COMMANDS.has(head) ? text : '/pr ' + text).cmd;
-  } catch {
-    return '';
-  }
-}
-
 /** 有渲染器就发图片，失败/没装就退回文字 */
 async function withCard(payload, text, deps, origin) {
   if (payload && payload.ok && deps.renderCard) {
@@ -234,40 +210,20 @@ async function withCard(payload, text, deps, origin) {
   return { text };
 }
 
-/** `wws bind asia 昵称` 的参数解析：第一个词是区服就吃掉，剩下的整段当昵称 */
-function splitBind(rest) {
-  const s = String(rest || '').trim();
-  if (!s) return { region: 'asia', nick: '' };
-  const cut = s.search(/\s/);
-  const first = (cut < 0 ? s : s.slice(0, cut)).toLowerCase();
-  // 游戏昵称不含空格，所以「两个词」一定是 区服 + 昵称；区服不认识就直接报错
-  if (cut >= 0 && /^[a-z]{2,4}$/i.test(first) && !REGION_KEYS.has(first)) {
-    return { region: first, nick: s.slice(cut + 1).trim() };
+async function run({ cmd, rest }, deps, origin, ctx) {
+  if (cmd === 'help') return { text: helpWws(origin) };
+  if (cmd === 'binding') {
+    const b = ctx.userId && getBinding(ctx.userId);
+    return { text: b ? `当前绑定：${b.name}（${b.id}）· ${regionName(b.region)}`
+      : '尚未绑定，请发送 wws bind asia 游戏ID' };
   }
-  if (!REGION_KEYS.has(first)) return { region: 'asia', nick: s };
-  return { region: first, nick: cut < 0 ? '' : s.slice(cut + 1).trim() };
-}
-
-/** "/pr 张三" 或 "@我 张三" → 交给 handler 的 parse 逻辑 */
-async function run(text, env, deps, origin, ctx = {}) {
-  let body = text;
-  // 以指令开头才走 parse；否则是纯昵称（被 @ 时）
-  const head = body.split(/\s/)[0].replace(/^[/／、。．.]+/, '').toLowerCase();
-  if (!COMMANDS.has(head)) {
-    body = '/pr ' + body;
-  }
-
-  const { cmd, rest } = parse(body);
-
-  if (!cmd || cmd === 'help') return { text: helpText(origin, { mention: true }) };
 
   if (cmd === 'bind') {
-    const { region, nick } = splitBind(rest);
-    if (!nick) return { text: '你的昵称哪去了' };
-    if (!ctx.userId) return { text: '为什么查不到你的qq号' };
-    if (!REGION_KEYS.has(region)) return { text: '你玩的是WG服吗' };
+    const [server, nick] = rest.split(' ');
+    const region = server.toLowerCase();
+    if (!ctx.userId) return { text: '无法获取 QQ 账号' };
     if (region !== 'asia') {
-      return { text: '检测到非亚服玩家，拉黑了' };
+      return { text: '目前仅支持亚服，请使用 wws bind asia 游戏ID' };
     }
     if (!deps.resolve) return { text: '服务端没配昵称解析，绑定功能暂时不可用' };
     const found = await deps.resolve(nick);
@@ -296,7 +252,6 @@ async function run(text, env, deps, origin, ctx = {}) {
   }
 
   if (cmd === 'player') {
-    if (!rest) return { text: '你是来消遣我的是吧' };
     const t = resolveTarget(rest, ctx);
     if (t.error) return { text: t.error };
     const payload = await deps.queryPlayer(String(t.id || t.nick), null);
@@ -304,7 +259,6 @@ async function run(text, env, deps, origin, ctx = {}) {
   }
 
   if (cmd === 'valuation') {
-    if (!rest) return { text: '你的昵称哪去了' };
     const t = resolveTarget(rest, ctx);
     if (t.error) return { text: t.error };
     const val = await deps.queryValuation(String(t.id || t.nick));
@@ -321,8 +275,7 @@ async function run(text, env, deps, origin, ctx = {}) {
   }
 
   if (cmd === 'vpk') {
-    const parts = splitPair(rest);
-    if (parts.length < 2) return { text: '要比谁和谁？用法：wws vpk 甲 乙' };
+    const parts = rest.split(/\s+/);
     const ta = resolveTarget(parts[0], ctx);
     if (ta.error) return { text: ta.error };
     const tb = resolveTarget(parts[1], ctx);
@@ -348,8 +301,7 @@ async function run(text, env, deps, origin, ctx = {}) {
   }
 
   if (cmd === 'pk') {
-    const parts = splitPair(rest);
-    if (parts.length < 2) return { text: '你要和滚母pk吗' };
+    const parts = rest.split(/\s+/);
     const ta = resolveTarget(parts[0], ctx);
     if (ta.error) return { text: ta.error };
     const tb = resolveTarget(parts[1], ctx);
@@ -369,7 +321,7 @@ async function run(text, env, deps, origin, ctx = {}) {
     return { text };
   }
 
-  return { text: helpHint(origin) };
+  return { text: helpWws(origin) };
 }
 
 async function send(isGroup, target, out, env) {
