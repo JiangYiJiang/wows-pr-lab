@@ -19,6 +19,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --omit=dev
+      - run: npm test
+
       - name: Prepare SSH
         env:
           SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
@@ -52,7 +59,7 @@ jobs:
             --exclude='previews/' \
             --exclude='pipeline/' \
             --exclude='session/' \
-            --exclude='data/' \
+            --exclude='/data/' \
             --exclude='app/public/avatar/' \
             --exclude='_*.mjs' --exclude='_*.js' --exclude='_*.png' --exclude='_*.json' \
             -e "ssh -i ~/.ssh/deploy_key -p $SSH_PORT -o StrictHostKeyChecking=yes" \
@@ -82,8 +89,8 @@ jobs:
             need_install=1
           fi
           if [ "$need_install" = 1 ]; then
-            echo "==> npm install"
-            npm install --omit=dev --no-audit --no-fund
+            echo "==> npm ci"
+            npm ci --omit=dev --no-audit --no-fund
             sha1sum package-lock.json 2>/dev/null | cut -d' ' -f1 > .deploy-manifest.sha1 || true
           else
             echo "==> deps unchanged, skip npm"

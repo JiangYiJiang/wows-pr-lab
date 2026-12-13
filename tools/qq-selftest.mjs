@@ -120,7 +120,7 @@ function makeFetch(sink) {
   return async (url, init) => {
     const u = String(url);
     const body = init && init.body ? JSON.parse(init.body) : null;
-    sink.push({ url: u, body, headers: init && init.headers });
+    sink.push({ url: u, body, signal: init?.signal, headers: init && init.headers });
     if (u.includes('getAppAccessToken')) {
       return new Response(JSON.stringify({ access_token: 'FAKE_TOKEN', expires_in: 7200 }), { status: 200 });
     }
@@ -197,7 +197,19 @@ async function fire(content, depsOverride) {
 }
 
 {
+  const r = await fire('wws vpk Alpha Beta', {
+    queryValuation: async name => ({
+      ok: true, player: { name, id: name },
+      summary: { shipsCount: 3, total: name === 'Alpha' ? 5000 : 3000 },
+    }),
+  });
+  check('官方估值 PK 返回差值与链接', r.send.body.content.includes('相差 2,000') &&
+    r.send.body.content.includes('/vpk?a=Alpha&b=Beta'));
+  check('官方消息发送有超时', seen.every(call => call.signal instanceof AbortSignal));
+}
+{
   const r = await fire('wws 帮助');
+  check('官方帮助隐藏绑定指令', !r.send.body.content.includes('wws bind'));
   console.log('--- wws 帮助 输出 ---\n' + r.send.body.content + '\n----------------');
   check('wws 帮助 列出四条命令', ['wws 昵称', 'wws value', 'wws vpk', 'wws pk'].every((s) => r.send.body.content.includes(s)));
 }

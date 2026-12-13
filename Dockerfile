@@ -1,6 +1,8 @@
-﻿FROM node:20-alpine
+﻿FROM node:22-alpine
 WORKDIR /app
-COPY package.json ./
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+COPY worker ./worker
 COPY app ./app
 ENV NODE_ENV=production
 ENV PORT=8080

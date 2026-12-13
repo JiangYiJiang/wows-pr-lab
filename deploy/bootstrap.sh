@@ -46,7 +46,7 @@ apt-get install -y -qq ca-certificates curl git fontconfig fonts-noto-cjk unzip 
 fc-list :lang=zh | head -n 1 || echo "警告：没找到中文字体，卡片可能显示方块"
 
 log "2/8 安装 Node.js 22"
-if ! command -v node >/dev/null || [[ "$(node -v | cut -d. -f1 | tr -d v)" -lt 20 ]]; then
+if ! command -v node >/dev/null || ! node -e 'const [major,minor]=process.versions.node.split(".").map(Number); process.exit(major>22 || (major===22 && minor>=12) ? 0 : 1)'; then
   curl -fsSL https://deb.nodesource.com/setup_22.x | bash - >/dev/null
   apt-get install -y -qq nodejs >/dev/null
 fi
