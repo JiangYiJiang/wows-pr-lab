@@ -78,6 +78,7 @@ async function write(store, accountId, ids) {
   const id = Number(accountId);
   if (!id || !ids || !ids.length) return;
   const clean = Array.from(new Set(ids.map(Number).filter((x) => Number.isFinite(x) && x > 0)));
+  if (!clean.length) return;
   await store.put(PREFIX + id, { ids: clean, at: Math.floor(Date.now() / 1000), ver: 1 }, TTL);
 }
 

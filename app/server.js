@@ -117,6 +117,18 @@ const calibration = JSON.parse(fs.readFileSync(path.join(DATA, 'calibration.json
 const sigma = calibration.sigma;
 const shipMetaPath = path.join(DATA, 'shipmeta.json');
 const shipMeta = fs.existsSync(shipMetaPath) ? JSON.parse(fs.readFileSync(shipMetaPath, 'utf8')) : {};
+// 随版本发布的资料优先，WG 动态补齐的船只只写入运行目录。
+const metaCachePath = path.join(__dirname, '..', 'data', 'shipmeta-cache.json');
+let extraMeta = {};
+try {
+  extraMeta = JSON.parse(fs.readFileSync(metaCachePath, 'utf8'));
+  for (const [id, info] of Object.entries(extraMeta)) {
+    if (!shipMeta[id]) shipMeta[id] = info;
+  }
+} catch (e) {
+  if (e.code !== 'ENOENT') console.warn('[shipmeta] cache unavailable:', e.message);
+  extraMeta = {};
+}
 const valuationData = JSON.parse(fs.readFileSync(path.join(DATA, 'valuation.json'), 'utf8'));
 
 // 变音转写表（slugify）与基准兜底查找（findBaseline）统一收敛到 app/scorer.js，
@@ -279,13 +291,21 @@ async function ensureMeta(ids) {
     const part = await api('encyclopedia/ships', { ship_id: chunk.join(','), language: 'en' });
     for (const [sid, e] of Object.entries(part)) {
       if (!e) continue;
-      shipMeta[sid] = {
+      extraMeta[sid] = shipMeta[sid] = {
         name: e.name, zh: zhNames[e.ship_id_str] || e.name, type: e.type,
         tier: e.tier, nation: e.nation, slug: slugify(e.name), idStr: e.ship_id_str,
       };
     }
   }
-  if (missing.length) fs.writeFile(shipMetaPath, JSON.stringify(shipMeta), () => {});
+  if (missing.length) {
+    try {
+      fs.mkdirSync(path.dirname(metaCachePath), { recursive: true });
+      fs.writeFileSync(metaCachePath + '.tmp', JSON.stringify(extraMeta));
+      fs.renameSync(metaCachePath + '.tmp', metaCachePath);
+    } catch (e) {
+      console.warn('[shipmeta] cache write failed:', e.message);
+    }
+  }
 }
 
 /**
@@ -341,28 +361,7 @@ async function lookup(q) {
   return found;
 }
 
-function parseWeights(raw) {
-  if (!raw) return null;
-  let w;
-  try { w = JSON.parse(raw); } catch (e) { throw new Error('权重格式错误'); }
-  const classes = ['Battleship', 'Cruiser', 'Destroyer', 'AirCarrier', 'Submarine'];
-  const dims = ['dmg', 'frags', 'scout', 'pot', 'cap', 'surv', 'wr'];
-  const out = {};
-  for (const c of classes) {
-    const row = w[c];
-    if (!row) throw new Error(`缺少舰种 ${c}`);
-    let sum = 0;
-    out[c] = {};
-    for (const d of dims) {
-      const v = Number(row[d]);
-      if (!Number.isFinite(v) || v < 0 || v > 100) throw new Error(`${c}.${d} 权重非法`);
-      out[c][d] = v;
-      sum += v;
-    }
-    if (Math.abs(sum - 100) > 0.51) throw new Error(`${c} 权重合计应为 100（当前 ${sum}）`);
-  }
-  return out;
-}
+const { parseWeights } = require('./weights');
 
 /**
  * 给单个 WG 请求加「软超时 + 吞错」：腾讯云到 api.worldofwarships.asia 的链路时不时
@@ -1281,7 +1280,8 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, HOST, () => {
+module.exports = server;
+if (require.main === module) server.listen(PORT, HOST, () => {
   console.log(`PR site running at http://${HOST}:${PORT}`);
   console.log(`calibration sample: ${calibration.sampleSize} accounts`);
 });
