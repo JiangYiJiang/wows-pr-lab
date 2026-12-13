@@ -8,7 +8,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { scoreAccount, DIMS, slugify, findBaseline } = require('./scorer');
+const { scoreAccount, DIMS, findBaseline } = require('./scorer');
 const { buildShipDetail } = require('./shipdetail');
 const { buildPk } = require('./pkcompare');
 const { computeFleet } = require('./valuation');
@@ -62,11 +62,11 @@ function avatarDataUri(id) {
 const pkCardCache = new Map();
 async function renderPkCardPng(payload) {
   const key = [payload.a && payload.a.name, payload.b && payload.b.name, payload.a && Math.round(payload.a.T), payload.b && Math.round(payload.b.T)].join('|');
-  const hit = pkCardCache.get(key);
+  const hit = !payload.metaWarning && pkCardCache.get(key);
   if (hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.png;
   const svg = pkCardSvg(payload, { queriedAt: Date.now() });
   const png = await renderCardPng(svg);
-  pkCardCache.set(key, { png, at: Date.now() });
+  if (!payload.metaWarning) pkCardCache.set(key, { png, at: Date.now() });
   if (pkCardCache.size > 60) pkCardCache.delete(pkCardCache.keys().next().value);
   return png;
 }
@@ -98,7 +98,7 @@ async function renderVpkCardPng(va, vb) {
 
 async function renderPlayerCardPng(payload, origin) {
   const key = String((payload.player && payload.player.name) || '') + '|' + (payload.score ? Math.round(payload.score.T) : 0);
-  const hit = cardCache.get(key);
+  const hit = !payload.metaWarning && cardCache.get(key);
   if (hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.png;
   const svg = playerCardSvg(payload, {
     origin,
@@ -107,7 +107,7 @@ async function renderPlayerCardPng(payload, origin) {
     queriedAt: payload.queriedAt || Date.now(),
   });
   const png = await renderCardPng(svg);
-  cardCache.set(key, { png, at: Date.now() });
+  if (!payload.metaWarning) cardCache.set(key, { png, at: Date.now() });
   if (cardCache.size > 60) cardCache.delete(cardCache.keys().next().value);
   return png;
 }
@@ -293,20 +293,10 @@ async function api(pathName, params, retries = 2) {
   throw new Error('rate limited');
 }
 
-async function ensureMeta(ids) {
-  const missing = ids.filter((id) => !shipMeta[id]);
-  for (let i = 0; i < missing.length; i += 80) {
-    const chunk = missing.slice(i, i + 80);
-    const part = await api('encyclopedia/ships', { ship_id: chunk.join(','), language: 'en' });
-    for (const [sid, e] of Object.entries(part)) {
-      if (!e) continue;
-      extraMeta[sid] = shipMeta[sid] = {
-        name: e.name, zh: zhNames[e.ship_id_str] || e.name, type: e.type,
-        tier: e.tier, nation: e.nation, slug: slugify(e.name), idStr: e.ship_id_str,
-      };
-    }
-  }
-  if (missing.length) {
+const ensureMeta = require('./shipmeta').createMetaLoader({
+  meta: shipMeta, names: zhNames, base: BASE,
+  save(added) {
+    Object.assign(extraMeta, added);
     try {
       fs.mkdirSync(path.dirname(metaCachePath), { recursive: true });
       fs.writeFileSync(metaCachePath + '.tmp', JSON.stringify(extraMeta));
@@ -315,7 +305,7 @@ async function ensureMeta(ids) {
       console.warn('[shipmeta] cache write failed:', e.message);
     }
   }
-}
+});
 
 /**
  * 把用户输入解析成 account_id。
@@ -483,15 +473,17 @@ async function computePlayer(q, weights) {
   const info = raw.info;
   const rows = raw.rows;
 
-  await ensureMeta(rows.map((s) => s.sid));
+  const missing = await ensureMeta(rows.filter(s => s.b > 0).map(s => s.sid), APP_ID);
+  const metaWarning = missing ? `舰船资料不全，${missing} 艘未计入评分` : '';
 
   const score = scoreAccount({ ships: rows, meta: shipMeta }, { baseline, sigma, calibration, weights: weights || undefined });
+  if (missing && !score.shipsCount) return { ok: false, error: '舰船资料暂不完整，无法计算评分，请稍后重试' };
   // 有的号把战绩设成隐藏，WG 会直接返回 statistics: null，这里必须兜住（以前会 500）
   const stats = info.statistics || {};
   const pvp = stats.pvp || {};
 
   return {
-    ok: true,
+    ok: true, metaWarning,
     player: {
       // info 可能是 synthInfo 兜底的（账号接口超时），那时候没有 nickname，用解析出来的名字顶上
       id: info.account_id || found.id, name: info.nickname || found.name || String(q),
@@ -536,7 +528,7 @@ async function queryPlayer(q, weights, ip) {
       if (!hit.pending) {
         hit.refreshing = true;
         hit.pending = computePlayer(q, weights)
-          .then((p) => { if (p && p.ok) cache.set(cacheKey, { t: Date.now(), payload: p }); return p; })
+          .then((p) => { if (p && p.ok && !p.metaWarning) cache.set(cacheKey, { t: Date.now(), payload: p }); return p; })
           .catch(() => null)
           .finally(() => { hit.refreshing = false; hit.pending = null; });
       }
@@ -566,7 +558,7 @@ async function queryPlayer(q, weights, ip) {
     inflight.set(cacheKey, task);
   }
   const payload = await task;
-  if (payload && payload.ok) cache.set(cacheKey, { t: Date.now(), payload });
+  if (payload && payload.ok && !payload.metaWarning) cache.set(cacheKey, { t: Date.now(), payload });
   return payload;
 }
 
@@ -588,13 +580,13 @@ async function queryShip(q, sid, weights, ip) {
   const raw = await fetchRaw(found.id);
   if (!raw) return { ok: false, error: '账号不存在或不可见' };
 
-  await ensureMeta([sid]);
+  await ensureMeta([sid], APP_ID);
 
   const row = raw.rows.find((r) => r.sid === sid);
   if (!row) return { ok: false, error: '该玩家没有这艘船的战绩记录' };
 
   const meta = shipMeta[sid];
-  if (!meta) return { ok: false, error: '未找到该舰船的版本数据' };
+  if (!meta) return { ok: false, error: '该舰船资料暂不可用，请稍后重试' };
 
   const base = findBaseline(baseline, meta);
   if (!base) return { ok: false, error: `该舰船暂无全服基准数据（${meta.zh || meta.name}），无法计算评分` };
@@ -628,12 +620,13 @@ async function queryPk(qa, qb, weights, ip) {
 
   const payload = buildPk(pa, pb);
   if (payload.ok) {
+    if (pa.metaWarning || pb.metaWarning) payload.metaWarning = '部分舰船资料缺失，对比仅基于已计分舰船';
     payload.params = {
       ...payload.params,
       sampleSize: calibration.sampleSize,
       version: calibration.version,
     };
-    cache.set(key, { t: Date.now(), payload });
+    if (!payload.metaWarning) cache.set(key, { t: Date.now(), payload });
   }
   return payload;
 }

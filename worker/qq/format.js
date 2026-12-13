@@ -74,6 +74,7 @@ export function playerText(p, origin) {
   if (best && worst && best.k !== worst.k) {
     lines.push(`最强 ${best.label} ${signed(best.z)} · 最弱 ${worst.label} ${signed(worst.z)}`);
   }
+  if (p.metaWarning) lines.push('提示：' + p.metaWarning);
   return lines.join('\n') + link(origin ? `${origin}/?q=${encodeURIComponent(name)}` : '');
 }
 
@@ -138,6 +139,7 @@ export function pkText(pk, qa, qb, origin) {
   } else if (l2.available === false && l2.reason) {
     lines.push('同船对比样本不足');
   }
+  if (pk.metaWarning) lines.push('提示：' + pk.metaWarning);
   return lines.join('\n') + link(origin ? `${origin}/pk?a=${encodeURIComponent(qa)}&b=${encodeURIComponent(qb)}` : '');
 }
 

@@ -70,6 +70,38 @@ test('网站页面、元数据及权重错误响应', async t => {
   }
   const invalid = await fetch(origin + '/api/player?q=test&w=null');
   assert.equal(invalid.status, 400);
+
+  await t.test('百科不可用时保留已有评分，全部缺失时不生成分数', async t => {
+    const localFetch = globalThis.fetch;
+    const account = { account_id: 12345, nickname: 'MetaTest', statistics: { pvp: {} } };
+    const row = ship_id => ({ ship_id, pvp: { battles: 50, wins: 25 } });
+    let attempts = 0;
+    t.mock.method(globalThis, 'fetch', async url => {
+      const path = new URL(url).pathname;
+      if (path.endsWith('/encyclopedia/ships/')) {
+        attempts++;
+        return Response.json({ status: 'error', error: { code: 504, message: 'SOURCE_NOT_AVAILABLE' } });
+      }
+      const data = path.endsWith('/account/list/') ? [account]
+        : path.endsWith('/account/info/') ? { [account.account_id]: account }
+        : path.endsWith('/ships/stats/') ? { [account.account_id]: account.account_id === 12345
+          ? [row(4276041424), row(99999999999)] : [row(99999999999)] } : {};
+      return Response.json({ status: 'ok', data });
+    });
+    const query = async () => (await localFetch(origin + '/api/player?q=' + account.nickname)).json();
+    const result = await query();
+    assert.equal(result.ok, true);
+    assert.equal(result.score.shipsCount, 1);
+    assert.match(result.metaWarning, /1 艘未计入/);
+    const { playerCardSvg } = await import('../app/card.js');
+    assert.match(playerCardSvg(result), /1 艘未计入/);
+    account.account_id = 12346;
+    account.nickname = 'MissingTest';
+    const missing = await query();
+    assert.equal(missing.ok, false);
+    assert.match(missing.error, /无法计算评分/);
+    assert.equal(attempts, 3);
+  });
 });
 
 test('无效船池不会覆盖上次快照，撤回后无法读取', async () => {
@@ -136,4 +168,52 @@ test('wws help 发送 PNG，图片被拒后补发文字帮助', { timeout: 5000 
   await sent.promise;
   assert.match(messages[0].data.file, /^base64:\/\/iVBOR/);
   assert.match(messages[1].data.text, /wws me bind/);
+});
+
+test('WG 百科 504 退避，保留已有资料，冷却后恢复并保存', async () => {
+  const { createMetaLoader } = await import('../app/shipmeta.js');
+  let time = 0, calls = 0;
+  const saved = [], waits = [], logs = [];
+  const meta = { 1: { name: 'Existing' } };
+  const ensure = createMetaLoader({
+    meta, names: {}, base: 'https://example.org', now: () => time,
+    save: data => saved.push(data), sleep: ms => waits.push(ms), warn: s => logs.push(s),
+    request: async (url, options) => {
+      calls++;
+      assert.ok(options.signal instanceof AbortSignal);
+      assert.equal(new URL(url).searchParams.get('ship_id'), '2');
+      return calls <= 3
+        ? Response.json({ status: 'error', error: { code: 504, message: 'SOURCE_NOT_AVAILABLE' } })
+        : Response.json({ status: 'ok', data: { 2: { name: 'New', type: 'Cruiser', tier: 8 } } });
+    },
+  });
+  assert.equal(await ensure([1, 2, 2], 'test-id'), 1);
+  assert.equal(meta[1].name, 'Existing');
+  assert.deepEqual(waits, [300, 600]);
+  assert.match(logs[2], /SOURCE_NOT_AVAILABLE.*attempt=3/);
+  assert.equal(saved.length, 0);
+  assert.equal(await ensure([2]), 1);
+  assert.equal(calls, 3);
+  time += 61000;
+  assert.equal(await ensure([2]), 0);
+  assert.equal(saved[0][2].name, 'New');
+  assert.equal(await ensure([1, 2]), 0);
+  assert.equal(calls, 4);
+});
+
+test('百科批次部分返回、空条目、超时和后续恢复', async () => {
+  const { createMetaLoader } = await import('../app/shipmeta.js');
+  let calls = 0;
+  const meta = {};
+  const ensure = createMetaLoader({
+    meta, names: {}, base: '', sleep: async () => {}, warn: () => {},
+    request: async () => {
+      if (++calls === 1) throw new DOMException('timeout', 'TimeoutError');
+      return Response.json({ status: 'ok', data: { 1: null, 2: { name: 'New', type: 'Cruiser', tier: 8 } } });
+    },
+  });
+  assert.equal(await ensure([1, 2]), 1);
+  assert.equal(await ensure([1, 2]), 1);
+  assert.equal(calls, 2);
+  assert.equal(meta[2].name, 'New');
 });

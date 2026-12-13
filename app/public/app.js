@@ -107,6 +107,7 @@ function render(d) {
     : '';
 
   out.innerHTML = `
+  ${d.metaWarning ? `<p role="status">${escapeHtml(d.metaWarning)}</p>` : ''}
   <div class="card">
     <div class="score-main">
       <div class="gauge">

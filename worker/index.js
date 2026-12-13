@@ -1,3 +1,4 @@
+import metaLoader from '../app/shipmeta.js';
 /**
  * Cloudflare Worker 版本
  * - 静态资源由 Workers Assets 提供（app/public）
@@ -18,7 +19,7 @@ import portAuth from '../app/portauth.js';
 import snapshot from '../app/snapshot.js';
 import { handleQQ } from './qq/handler.js';
 
-const { scoreAccount, DIMS, WEIGHTS, slugify, findBaseline } = scorer;
+const { scoreAccount, DIMS, WEIGHTS, findBaseline } = scorer;
 const { buildShipDetail } = shipdetail;
 const { buildPk } = pkcompare;
 const { computeFleet } = valuation;
@@ -110,20 +111,7 @@ async function api(pathName, params, env, retries = 2) {
   throw new Error('rate limited by WG API');
 }
 
-async function ensureMeta(ids, env) {
-  const missing = ids.filter((id) => !shipMeta[id]);
-  for (let i = 0; i < missing.length; i += 80) {
-    const chunk = missing.slice(i, i + 80);
-    const part = await api('encyclopedia/ships', { ship_id: chunk.join(','), language: 'en' }, env);
-    for (const [sid, e] of Object.entries(part)) {
-      if (!e) continue;
-      shipMeta[sid] = {
-        name: e.name, zh: namesZh[e.ship_id_str] || e.name, type: e.type,
-        tier: e.tier, nation: e.nation, slug: slugify(e.name), idStr: e.ship_id_str,
-      };
-    }
-  }
-}
+const ensureMeta = metaLoader.createMetaLoader({ meta: shipMeta, names: namesZh, base: BASE });
 
 /**
  * 按昵称解析（exact 优先，其次 startswith）；非 ASCII 昵称 WG 搜不了，直接跳过
@@ -234,17 +222,19 @@ async function queryPlayer(q, weights, env, ip, origin) {
   const raw = await fetchRaw(found.id, env, origin);
   if (!raw) return { ok: false, error: '账号不存在或不可见' };
 
-  await ensureMeta(raw.rows.map((s) => s.sid), env);
+  const missing = await ensureMeta(raw.rows.filter(s => s.b > 0).map(s => s.sid), env.WG_APP_ID);
+  const metaWarning = missing ? `舰船资料不全，${missing} 艘未计入评分` : '';
 
   const score = scoreAccount(
     { ships: raw.rows, meta: shipMeta },
     { baseline: baselines, sigma: calibration.sigma, calibration, weights: weights || undefined },
   );
+  if (missing && !score.shipsCount) return { ok: false, error: '舰船资料暂不完整，无法计算评分，请稍后重试' };
 
   const info = raw.info;
   const pvp = info.statistics.pvp || {};
   const payload = {
-    ok: true,
+    ok: true, metaWarning,
     player: {
       id: info.account_id, name: info.nickname, hidden: !!info.hidden_profile,
       battles: info.statistics.battles, created: info.created_at, lastBattle: info.last_battle_time,
@@ -267,7 +257,7 @@ async function queryPlayer(q, weights, env, ip, origin) {
     candidates: found.candidates,
   };
 
-  await cachePut(origin, pKey, payload, TTL_PAYLOAD);
+  if (!metaWarning) await cachePut(origin, pKey, payload, TTL_PAYLOAD);
   return payload;
 }
 
@@ -285,13 +275,13 @@ async function queryShip(q, sid, weights, env, ip, origin) {
   const raw = await fetchRaw(found.id, env, origin);
   if (!raw) return { ok: false, error: '账号不存在或不可见' };
 
-  await ensureMeta([sid], env);
+  await ensureMeta([sid], env.WG_APP_ID);
 
   const row = raw.rows.find((r) => r.sid === sid);
   if (!row) return { ok: false, error: '该玩家没有这艘船的战绩记录' };
 
   const meta = shipMeta[sid];
-  if (!meta) return { ok: false, error: '未找到该舰船的版本数据' };
+  if (!meta) return { ok: false, error: '该舰船资料暂不可用，请稍后重试' };
 
   const base = findBaseline(baselines, meta);
   if (!base) {
@@ -333,8 +323,9 @@ async function queryPk(qa, qb, weights, env, ip, origin) {
 
   const payload = buildPk(pa, pb);
   if (payload.ok) {
+    if (pa.metaWarning || pb.metaWarning) payload.metaWarning = '部分舰船资料缺失，对比仅基于已计分舰船';
     payload.params = { ...payload.params, sampleSize: calibration.sampleSize, version: calibration.version };
-    await cachePut(origin, key, payload, TTL_PAYLOAD);
+    if (!payload.metaWarning) await cachePut(origin, key, payload, TTL_PAYLOAD);
   }
   return payload;
 }

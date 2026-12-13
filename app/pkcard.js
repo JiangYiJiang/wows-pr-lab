@@ -202,6 +202,7 @@ function pkCardSvg(pk, opt = {}) {
 
   // ── 查询时间 ──────────────────────────────────────────────
   body.push(`<text x="${PAD}" y="50" fill="${C.dim2}" font-size="${F.time}" letter-spacing="0.6">查询时间 ${qTxt}</text>`);
+  if (pk.metaWarning) body.push(`<text x="320" y="50" fill="${C.gold}" font-size="18" font-weight="700">${esc(pk.metaWarning)}</text>`);
 
   // ── 对手栏 ────────────────────────────────────────────────
   const nameA = esc(cut(a.name || '玩家 A', 20));

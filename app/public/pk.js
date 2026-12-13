@@ -86,6 +86,7 @@ function fight() {
 function render(d) {
   const { a, b, l1, l2 } = d;
   out.innerHTML = [
+    d.metaWarning ? `<p role="status">${esc(d.metaWarning)}</p>` : '',
     duelCard(a, b, l1, l2),
     l2.available ? tugCard(a, b, l2) : '',
     dimsCard(l1, a, b),

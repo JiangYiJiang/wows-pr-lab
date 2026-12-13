@@ -298,6 +298,7 @@ function playerCardSvg(p, opt = {}) {
   const zz = (n) => String(n).padStart(2, '0');
   const qTxt = `${qAt.getFullYear()}-${zz(qAt.getMonth() + 1)}-${zz(qAt.getDate())} ${zz(qAt.getHours())}:${zz(qAt.getMinutes())}`;
   body.push(`<text x="${padX}" y="50" fill="${C.dim2}" font-size="12.5" letter-spacing="0.6">查询时间 ${qTxt}</text>`);
+  if (p.metaWarning) body.push(`<text x="320" y="50" fill="${C.gold}" font-size="18" font-weight="700">${esc(p.metaWarning)}</text>`);
 
   // ── 头部：名字 / 区服 / 公会 / 注册时间 + 徽章 ────────────
   const nameY = 106;
