@@ -116,3 +116,24 @@ test('带 wws 的 QQ 提及保留为目标', async t => {
   assert.equal(result.queued, true);
   assert.match((await sent.promise).message[0].data.text, /TA 还没绑定/);
 });
+
+test('wws help 发送 PNG，图片被拒后补发文字帮助', { timeout: 5000 }, async t => {
+  const { helpCardSvg } = await import('../app/helpcard.js');
+  const { renderPng } = await import('../app/card.js');
+  const sent = Promise.withResolvers();
+  const messages = [];
+  t.mock.method(globalThis, 'fetch', async (_, init) => {
+    const msg = JSON.parse(init.body).message[0];
+    messages.push(msg);
+    if (msg.type === 'image') return Response.json({ retcode: 1 });
+    sent.resolve();
+    return Response.json({ retcode: 0 });
+  });
+  const result = await handleOneBot({ ...event, group_id: 20, raw_message: 'wws help' }, {}, {
+    renderHelp: commands => renderPng(helpCardSvg(commands)),
+  });
+  assert.equal(result.queued, true);
+  await sent.promise;
+  assert.match(messages[0].data.file, /^base64:\/\/iVBOR/);
+  assert.match(messages[1].data.text, /wws me bind/);
+});

@@ -1,5 +1,5 @@
 // OneBot 唯一指令入口。帮助文本与解析器共用英文指令表。
-const commands = [
+export const commands = [
   ['help', 'help', '查看指令'],
   ['bind', 'bind asia <ID>', '绑定亚服账号'],
   ['binding', 'me bind', '查看绑定', 'mebind'],

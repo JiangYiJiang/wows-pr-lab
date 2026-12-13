@@ -13,7 +13,7 @@
  */
 
 import { valuationPkText, playerText, valuationText, pkText, errorText } from '../worker/qq/format.js';
-import { parseWws, helpWws } from './wws.mjs';
+import { commands, parseWws, helpWws } from './wws.mjs';
 import { regionName, getBinding, setBinding, delBinding } from './bind.mjs';
 
 const MAX_LEN = 1200;
@@ -211,7 +211,15 @@ async function withCard(payload, text, deps, origin) {
 }
 
 async function run({ cmd, rest }, deps, origin, ctx) {
-  if (cmd === 'help') return { text: helpWws(origin) };
+  if (cmd === 'help') {
+    const text = helpWws(origin);
+    try {
+      return { text, image: await deps.renderHelp?.(commands) };
+    } catch (e) {
+      console.error('[onebot] help card failed:', e.message);
+      return { text };
+    }
+  }
   if (cmd === 'binding') {
     const b = ctx.userId && getBinding(ctx.userId);
     return { text: b ? `当前绑定：${b.name}（${b.id}）· ${regionName(b.region)}`

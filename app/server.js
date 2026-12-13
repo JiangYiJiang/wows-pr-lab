@@ -16,6 +16,15 @@ const { getPortShipIds, isTokenError } = require('./fleet');
 const portAuth = require('./portauth');
 const snapshot = require('./snapshot');
 const { playerCardSvg, renderPng: renderCardPng } = require('./card');
+const { helpCardSvg } = require('./helpcard');
+let helpPng;
+function renderHelp(commands) {
+  // 指令表在进程内固定，多群同时查询时共用同一次渲染。
+  return helpPng ??= renderCardPng(helpCardSvg(commands)).catch(error => {
+    helpPng = undefined;
+    throw error;
+  });
+}
 const { pkCardSvg } = require('./pkcard');
 const { valuationCardSvg } = require('./valuationcard');
 const { valPkCardSvg } = require('./valpkcard');
@@ -1059,6 +1068,7 @@ const server = http.createServer(async (req, res) => {
         queryShip: (q, sid, weights) => queryShip(q, sid, weights, null),
         queryPk: (qa, qb, weights) => queryPk(qa, qb, weights, null),
         queryValuation: (q) => queryValuation(q, null),
+        renderHelp,
         renderCard: (payload, origin) => renderPlayerCardPng(payload, origin || url.origin),
         renderPk: (payload) => renderPkCardPng(payload),
         renderVal: (payload) => renderValCardPng(payload),

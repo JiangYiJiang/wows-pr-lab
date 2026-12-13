@@ -30,7 +30,7 @@ npm start
 
 | 指令 | 用途 |
 | --- | --- |
-| `wws help` 或 `wws` | 查看帮助 |
+| `wws help` 或 `wws` | 查看指令卡片，发图失败时返回文字 |
 | `wws bind asia Alpha` | 绑定亚服账号 |
 | `wws me bind` | 查看绑定昵称、账号 ID 和区服 |
 | `wws unbind` | 解除绑定 |
