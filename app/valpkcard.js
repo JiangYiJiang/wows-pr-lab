@@ -106,8 +106,11 @@ function valPkCardSvg(a, b, opt = {}) {
   const nameA = pa.name || '玩家 A';
   const nameB = pb.name || '玩家 B';
   const lead = ta >= tb ? 'a' : 'b';
-  const ratio = tb > 0 ? ta / tb : 0;
-  const times = ratio >= 1 ? ratio : 1 / ratio;
+  const full = v => ['official-port', 'official-snapshot'].includes(v.source);
+  const mixed = full(a) !== full(b);
+  const source = v => v.source === 'official-port' ? '实时港口' :
+    v.source === 'official-snapshot' ? '港口快照' : '仅出战船只';
+  const times = ta > 0 && tb > 0 ? Math.max(ta, tb) / Math.min(ta, tb) : null;
 
   const body = [];
   const defs = [];
@@ -140,19 +143,19 @@ function valPkCardSvg(a, b, opt = {}) {
   body.push(`<rect x="${PAD}" y="${py}" width="${INNER}" height="${ph}" rx="16" fill="rgba(255,255,255,0.03)" stroke="${C.line}"/>`);
   body.push(`<rect x="${PAD}" y="${py}" width="4" height="${ph}" rx="2" fill="${lead === 'a' ? HC.a : HC.b}"/>`);
 
-  body.push(`<text x="${PAD + 28}" y="${py + 34}" fill="${C.dim2}" font-size="${F.label}" letter-spacing="1">港区总价值</text>`);
+  body.push(`<text x="${PAD + 28}" y="${py + 34}" fill="${C.dim2}" font-size="${F.label}" letter-spacing="1">港区总价值 · ${source(a)}</text>`);
   body.push(`<text x="${PAD + 28}" y="${py + 82}" fill="${HC.a}" font-size="50" font-weight="700" letter-spacing="-1">${num(ta)}<tspan dx="10" font-size="${F.label}" font-weight="400" fill="${C.dim2}" letter-spacing="0">达布隆</tspan></text>`);
 
-  body.push(`<text x="${W - PAD - 28}" y="${py + 34}" fill="${C.dim2}" font-size="${F.label}" letter-spacing="1" text-anchor="end">港区总价值</text>`);
+  body.push(`<text x="${W - PAD - 28}" y="${py + 34}" fill="${C.dim2}" font-size="${F.label}" letter-spacing="1" text-anchor="end">港区总价值 · ${source(b)}</text>`);
   body.push(`<text x="${W - PAD - 28}" y="${py + 82}" fill="${HC.b}" font-size="50" font-weight="700" letter-spacing="-1" text-anchor="end">${num(tb)}<tspan dx="10" font-size="${F.label}" font-weight="400" fill="${C.dim2}" letter-spacing="0">达布隆</tspan></text>`);
 
-  body.push(`<text x="${vx}" y="${py + 44}" fill="${C.dim}" font-size="22" font-weight="700" text-anchor="middle">×${times.toFixed(2)}</text>`);
-  body.push(`<text x="${vx}" y="${py + 70}" fill="${C.dim2}" font-size="${F.label}" text-anchor="middle">${lead === 'a' ? nameA : nameB} 领先</text>`);
-  body.push(`<text x="${vx}" y="${py + 92}" fill="${C.dim2}" font-size="${F.label}" text-anchor="middle">差 ${num(Math.abs(ta - tb))}</text>`);
+  body.push(`<text x="${vx}" y="${py + 44}" fill="${C.dim}" font-size="22" font-weight="700" text-anchor="middle">${mixed ? '来源不同' : times ? '×' + times.toFixed(2) : '—'}</text>`);
+  body.push(`<text x="${vx}" y="${py + 70}" fill="${C.dim2}" font-size="${F.label}" text-anchor="middle">${mixed ? '不比较高低' : ta === tb ? '估值相同' : esc(lead === 'a' ? nameA : nameB) + ' 领先'}</text>`);
+  body.push(`<text x="${vx}" y="${py + 92}" fill="${C.dim2}" font-size="${F.label}" text-anchor="middle">${mixed ? '' : '差 ' + num(Math.abs(ta - tb))}</text>`);
 
   /* 资产圆：面积 ∝ 总值 */
   let y = py + ph + 52;
-  body.push(section(y, '资产圆', '半径比 ' + Math.sqrt(times).toFixed(2) + ' · 面积比 ' + times.toFixed(2)));
+  body.push(section(y, '资产圆', mixed || !times ? '面积按各自估值绘制' : '半径比 ' + Math.sqrt(times).toFixed(2) + ' · 面积比 ' + times.toFixed(2)));
   y += 30;
 
   const DMAX = 440;
@@ -230,7 +233,7 @@ function valPkCardSvg(a, b, opt = {}) {
   poolRows.forEach((r) => {
     y += 36;
     const diff = (Number(r[1]) || 0) - (Number(r[2]) || 0);
-    body.push(barRow(y, r[0], Number(r[1]) || 0, Number(r[2]) || 0, r[3], r[4], sgnNum(diff)));
+    body.push(barRow(y, r[0], Number(r[1]) || 0, Number(r[2]) || 0, r[3], r[4], mixed ? '—' : sgnNum(diff)));
   });
 
   /* 页脚 */

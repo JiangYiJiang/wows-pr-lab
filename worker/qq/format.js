@@ -33,14 +33,16 @@ export function helpText(origin, opts = {}) {
   const lines = [
     'wws 昵称          评级 T 分与七维',
     'wws value 昵称    港区资产估值',
-    'wws vpk 甲 乙     港区估值 PK（两张圆按面积比大小）',
+    'wws vpk 甲 乙     港区估值 PK',
     'wws pk A B        两个玩家对比',
-    'wws bind asia 昵称  绑定你的账号',
-    'wws me            查自己绑定的账号',
-    'wws unbind        解除绑定',
   ];
   // @群成员 依赖绑定表，只有自建 OneBot 机器人有
   if (opts.mention) {
+    lines.push(
+      'wws bind asia 昵称  绑定你的账号',
+      'wws me            查自己绑定的账号',
+      'wws unbind        解除绑定',
+    );
     lines.push('wws @群友         查 TA 绑定的账号');
     lines.push('wws pk @甲 @乙    比两位群友的绑定账号');
   }
@@ -90,9 +92,32 @@ export function valuationText(v, origin) {
   if (s.unpricedCount) tail.push(`${s.unpricedCount} 艘无价`);
   if (s.missingCount) tail.push(`${s.missingCount} 艘未收录`);
   if (tail.length) lines.push(tail.join(' · '));
-  if (v.source === 'official-snapshot' || v.auth) lines.push('口径：官方港口授权数据');
-  else if (v.source === 'yuyuko') lines.push('口径：第三方船池快照');
+  lines.push('数据来源：' + valuationSource(v));
   return lines.join('\n') + link(origin ? `${origin}/valuation?q=${encodeURIComponent(name)}` : '');
+}
+
+function valuationSource(v) {
+  if (v.source === 'official-port') return '实时港口';
+  if (v.source === 'official-snapshot') {
+    const at = Number(v.snapshotAt);
+    if (!at) return '港口快照';
+    const date = new Date((at + 8 * 3600) * 1000);
+    return '快照 ' + date.toISOString().slice(0, 16).replace('T', ' ') + ' 北京时间';
+  }
+  if (v.source === 'yuyuko') return '第三方船池快照';
+  return '战绩（仅出战船只）';
+}
+
+export function valuationPkText(a, b, origin) {
+  if (!a?.ok || !b?.ok) return errorText(!a?.ok ? a : b);
+  if (a.player.id != null && String(a.player.id) === String(b.player.id)) return '请填写两位不同的玩家';
+  const row = v => `${v.player.name} · ${v.summary.shipsCount} 艘 · ${n(v.summary.total)} 达布隆（${valuationSource(v)}）`;
+  const full = v => ['official-port', 'official-snapshot'].includes(v.source);
+  const gap = Math.abs(a.summary.total - b.summary.total);
+  const comparison = full(a) !== full(b) ? '船池来源不同，不比较高低' : `相差 ${n(gap)} 达布隆`;
+  const params = new URLSearchParams({ a: a.player.name, b: b.player.name });
+  return ['港口估值 PK', row(a), row(b), comparison].join('\n') +
+    link(origin ? `${origin}/vpk?${params}` : '');
 }
 
 export function pkText(pk, qa, qb, origin) {

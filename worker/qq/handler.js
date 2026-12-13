@@ -8,7 +8,7 @@
  */
 import { verifyEvent, signValidation } from './sign.js';
 import { sendGroup, sendC2C, MSG_TEXT } from './api.js';
-import { helpText, playerText, valuationText, pkText, errorText, helpHint } from './format.js';
+import { valuationPkText, helpText, playerText, valuationText, pkText, errorText, helpHint } from './format.js';
 
 const JSON_HEAD = { 'content-type': 'application/json; charset=utf-8' };
 const MAX_LEN = 800;
@@ -150,6 +150,14 @@ async function run(text, env, deps, ip, origin) {
   if (cmd === 'valuation') {
     if (!rest) return '用法：wws 估值 昵称';
     return valuationText(await deps.queryValuation(rest, env, ip, origin, null, null), origin);
+  }
+
+  if (cmd === 'vpk') {
+    const pair = splitPair(rest);
+    if (pair.length < 2) return '用法：wws vpk 玩家A 玩家B';
+    const [a, b] = await Promise.all(pair.slice(0, 2).map(q =>
+      deps.queryValuation(q, env, ip, origin, null, null)));
+    return valuationPkText(a, b, origin);
   }
 
   if (cmd === 'pk') {

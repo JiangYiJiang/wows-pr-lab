@@ -34,7 +34,7 @@ const FULL = (d) => d.source === 'official-port' || d.source === 'official-snaps
 const md = (ts) => {
   if (!ts) return '';
   const d = new Date(ts * 1000);
-  return `${d.getMonth() + 1}-${String(d.getDate()).padStart(2, '0')}`;
+  return d.toLocaleString('zh-CN', { dateStyle: 'short', timeStyle: 'short' });
 };
 
 function srcBadge(d) {
@@ -81,9 +81,9 @@ function fail(msg) {
 }
 
 function fetchVal(q) {
-  return fetch('/api/valuation?q=' + encodeURIComponent(q))
+  return fetch('/api/valuation?q=' + encodeURIComponent(q), { signal: AbortSignal.timeout(45000) })
     .then((r) => r.json())
-    .catch(() => ({ ok: false, error: '网络请求失败' }));
+    .catch(e => ({ ok: false, error: e.name === 'TimeoutError' ? '查询超时，请重试' : '网络请求失败，请重试' }));
 }
 
 function run() {

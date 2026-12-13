@@ -14,7 +14,7 @@
  *   2) 消息以已知指令开头（/pr、查询、估值、pk ...）
  */
 
-import { helpText, playerText, valuationText, pkText, errorText, helpHint } from '../worker/qq/format.js';
+import { valuationPkText, helpText, playerText, valuationText, pkText, errorText, helpHint } from '../worker/qq/format.js';
 import { parse, splitPair } from '../worker/qq/handler.js';
 import { REGION_KEYS, regionName, getBinding, setBinding, delBinding } from './bind.mjs';
 
@@ -29,7 +29,18 @@ const COMMANDS = new Set([
   '帮助', 'help', '指令', '菜单', '?', '？',
 ]);
 
-const seen = new Set(); // message_id 去重
+// 按到达时间淘汰，避免整表清空后重复处理最近的消息。
+const seen = new Map();
+function duplicate(key, now) {
+  for (const [id, at] of seen) {
+    if (now - at < 300_000) break;
+    seen.delete(id);
+  }
+  if (seen.has(key)) return true;
+  if (seen.size >= 2000) seen.delete(seen.keys().next().value);
+  seen.set(key, now);
+  return false;
+}
 
 /* ---- @群成员 ----
  * OneBot 的 @ 是消息段（[CQ:at,qq=123]）。为了在 `wws pk @甲 @乙` 里保住位置，
@@ -135,10 +146,8 @@ export async function handleOneBot(event, env, deps, sender = {}) {
   const selfId = String(event.self_id || '');
   const msgId = event.message_id;
   if (msgId != null) {
-    const key = String(msgId);
-    if (seen.has(key)) return { skipped: 'duplicate' };
-    seen.add(key);
-    if (seen.size > 2000) seen.clear();
+    const key = [selfId, event.message_type, event.group_id || event.user_id, msgId].join(':');
+    if (duplicate(key, Date.now())) return { skipped: 'duplicate' };
   }
 
   const raw = toRawMessage(event);
@@ -192,7 +201,7 @@ export async function handleOneBot(event, env, deps, sender = {}) {
 
   const slot = enqueue(ck, job);
   if (!slot.ok) {
-    await send(isGroup, target, { text: `我知道你很急，但你先别急` }, env).catch(() => {});
+    await send(isGroup, target, { text: `当前查询队列已满，请稍后重试。` }, env).catch(() => {});
     return { skipped: 'queue-full' };
   }
   allowAck = slot.pos === 0;
@@ -330,12 +339,12 @@ async function run(text, env, deps, origin, ctx = {}) {
     if (deps.renderVpk) {
       try {
         const png = await deps.renderVpk(va, vb);
-        if (png && png.length) return { text: '港口估值 PK：' + (va.player.name || '') + ' vs ' + (vb.player.name || ''), image: png };
+        if (png && png.length) return { text: valuationPkText(va, vb, origin), image: png };
       } catch (e) {
         console.error('[onebot] render vpk card failed:', e && e.message);
       }
     }
-    return { text: '估值 PK 出图失败，稍后再试' };
+    return { text: valuationPkText(va, vb, origin) };
   }
 
   if (cmd === 'pk') {
@@ -382,7 +391,7 @@ async function send(isGroup, target, out, env) {
   if (env.ONEBOT_TOKEN) headers.authorization = `Bearer ${env.ONEBOT_TOKEN}`;
 
   try {
-    const r = await fetch(`${api}/${action}`, { method: 'POST', headers, body: JSON.stringify(payload) });
+    const r = await fetch(`${api}/${action}`, { method: 'POST', headers, body: JSON.stringify(payload), signal: AbortSignal.timeout(10_000) });
     const data = await r.json().catch(() => null);
     if (!r.ok || (data && data.retcode && data.retcode !== 0)) {
       console.error('[onebot] send failed:', r.status, data && data.retcode, JSON.stringify(data).slice(0, 200));

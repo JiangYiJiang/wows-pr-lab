@@ -20,6 +20,7 @@ export async function getToken(env, force) {
   }
 
   const r = await fetch(TOKEN_URL, {
+    signal: AbortSignal.timeout(10_000),
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ appId: String(env.QQ_APP_ID), clientSecret: String(env.QQ_CLIENT_SECRET) }),
@@ -43,6 +44,7 @@ export async function getToken(env, force) {
 async function post(url, body, env, retry) {
   const token = await getToken(env, retry);
   const r = await fetch(url, {
+    signal: AbortSignal.timeout(10_000),
     method: 'POST',
     headers: { Authorization: `QQBot ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(body),

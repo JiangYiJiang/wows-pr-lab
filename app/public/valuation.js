@@ -21,7 +21,7 @@ const SOURCE_LABEL = {
 const md = (ts) => {
   if (!ts) return '';
   const d = new Date(ts * 1000);
-  return `${d.getMonth() + 1}-${String(d.getDate()).padStart(2, '0')}`;
+  return d.toLocaleString('zh-CN', { dateStyle: 'short', timeStyle: 'short' });
 };
 
 /** 授权状态条：状态 + 共享意愿 + 两个出口，不写说明性文案 */
@@ -104,7 +104,7 @@ function search(q) {
   btn.disabled = true;
   out.innerHTML = `<div class="card"><div class="loading"><span class="spinner"></span>正在计算 ${esc(q)} 的港口价值…</div></div>`;
 
-  fetch('/api/valuation?q=' + encodeURIComponent(q))
+  fetch('/api/valuation?q=' + encodeURIComponent(q), { signal: AbortSignal.timeout(45000) })
     .then((r) => r.json())
     .then((d) => {
       if (!d.ok) throw new Error(d.error || '查询失败');
@@ -112,7 +112,11 @@ function search(q) {
       FILTER = '';
       render(d);
     })
-    .catch((e) => { out.innerHTML = `<div class="error">${esc(e.message)}</div>`; })
+    .catch((e) => {
+      const msg = e.name === 'TimeoutError' ? '查询超时，请稍后重试' : e.message;
+      out.innerHTML = `<div class="error" role="alert">${esc(msg)} <button class="aabtn sm" type="button">重试</button></div>`;
+      out.querySelector('button').onclick = () => search(q);
+    })
     .finally(() => { btn.disabled = false; BUSY = false; });
 }
 
@@ -218,7 +222,8 @@ function render(d) {
     <div class="vtotal">
       <div class="vlabel">港区总价值</div>
       <div class="vnum">${fmt(s.total)}<span>达布隆</span></div>
-      <div class="vsub">${esc(d.player.name || '')} · ${s.shipsCount} 艘 · ${src}${cover}</div>
+      <div class="vsub">${esc(d.player.name || '')} · ${s.shipsCount} 艘${cover}</div>
+      <div class="vsource" role="status">数据来源 · ${esc(src)}</div>
     </div>
     <div class="vgrid">
       ${item('credit', '银币', s.credit, s.creditDub)}
