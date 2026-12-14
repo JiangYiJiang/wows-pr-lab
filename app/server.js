@@ -17,11 +17,12 @@ const portAuth = require('./portauth');
 const snapshot = require('./snapshot');
 const { playerCardSvg, renderPng: renderCardPng } = require('./card');
 const { helpCardSvg } = require('./helpcard');
-let helpPng;
-function renderHelp(commands) {
+const helpPng = {};
+function renderHelp(commands, guide) {
+  const key = guide ? 'info' : 'quick';
   // 指令表在进程内固定，多群同时查询时共用同一次渲染。
-  return helpPng ??= renderCardPng(helpCardSvg(commands)).catch(error => {
-    helpPng = undefined;
+  return helpPng[key] ??= renderCardPng(helpCardSvg(commands,guide)).catch(error => {
+    delete helpPng[key];
     throw error;
   });
 }

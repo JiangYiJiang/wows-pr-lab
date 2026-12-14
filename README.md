@@ -31,8 +31,9 @@ npm start
 | 指令 | 用途 |
 | --- | --- |
 | `wws help` 或 `wws` | 查看指令卡片，发图失败时返回文字 |
+| `wws help info` | 查看完整使用指南、近期战绩示例和常见问题 |
 | `wws bind asia Alpha` | 绑定亚服账号 |
-| `wws me bind` | 查看绑定昵称、账号 ID 和区服 |
+| `wws me bind` | 查看绑定昵称、账号 ID、区服和近期记录状态 |
 | `wws unbind` | 解除绑定 |
 | `wws me` 或 `wws asia Alpha` | 查自己或指定玩家的战绩 |
 | `wws recent on` / `wws recent off` | 开启或关闭当前绑定账号的近期记录 |

@@ -13,7 +13,7 @@
  */
 
 import { valuationPkText, playerText, valuationText, pkText, errorText } from '../worker/qq/format.js';
-import { commands, parseWws, helpWws } from './wws.mjs';
+import { commands, guide, parseWws, helpWws } from './wws.mjs';
 import { regionName, getBinding, setBinding, delBinding, canKeep } from './bind.mjs';
 
 const MAX_LEN = 1200;
@@ -159,7 +159,9 @@ export async function handleOneBot(event, env, deps, sender = {}) {
 
   let allowAck = true;
   // 绑定时换个说法，别让人以为是在查战绩
-  const ackText = command.cmd === 'bind' ? '正在绑定，稍等…' : '正在查询，稍等…';
+  const starting = (command.cmd === 'recent' || command.cmd === 'keep') && command.rest === 'on';
+  const ackText = starting ? '正在启动recent功能，稍等' :
+    command.cmd === 'bind' ? '正在绑定，稍等…' : '正在查询，稍等…';
   const job = async () => {
     let out;
     const work = (async () => {
@@ -228,9 +230,10 @@ async function run({ cmd, rest }, deps, origin, ctx) {
     return deps.recent({ player, userId: ctx.userId, mode, period, action: mode ? null : target });
   }
   if (cmd === 'help') {
-    const text = helpWws(origin);
+    const detailed = rest === 'info';
+    const text = helpWws(origin,detailed);
     try {
-      return { text, image: await deps.renderHelp?.(commands) };
+      return { text, image: await deps.renderHelp?.(commands, detailed ? guide : null) };
     } catch (e) {
       console.error('[onebot] help card failed:', e.message);
       return { text };
@@ -238,7 +241,7 @@ async function run({ cmd, rest }, deps, origin, ctx) {
   }
   if (cmd === 'binding') {
     const b = ctx.userId && getBinding(ctx.userId);
-    return { text: b ? `当前绑定：${b.name}（${b.id}）· ${regionName(b.region)}`
+    return { text: b ? `当前绑定：${b.name}（${b.id}）· ${regionName(b.region)}\n近期记录：${b.recent ? '已开启' : '未开启，发送 wws recent on 开启'}`
       : '尚未绑定，请发送 wws bind asia 游戏ID' };
   }
 

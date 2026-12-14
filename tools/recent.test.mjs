@@ -2,7 +2,27 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseWws, helpWws, commands } from '../app/wws.mjs';
+import { parseWws, helpWws, commands, guide } from '../app/wws.mjs';
+
+test('详细指南与速查卡同宽，文字回退完整且不含隐藏指令', async () => {
+  const { helpCardSvg } = await import('../app/helpcard.js');
+  const { renderPng } = await import('../app/card.js');
+  assert.deepEqual(parseWws('wws HELP info'),{cmd:'help',rest:'info'});
+  assert.equal(parseWws('wws help info extra'),null);
+  const heights=[];
+  for (const detail of [null,guide]) {
+    const svg=helpCardSvg(commands,detail);
+    const text=helpWws('',!!detail);
+    assert.ok(text.length<=1200);
+    assert.doesNotMatch(svg+text,/keep/i);
+    assert.match(svg,/wws help info/);
+    if (detail) assert.match(text,/20261201-20261207/);
+    const png=await renderPng(svg);
+    assert.equal(png.readUInt32BE(16),1280);
+    heights.push(png.readUInt32BE(20));
+  }
+  assert.ok(heights[1]>heights[0]);
+});
 
 test('recent 仅接受英文指令和指定的参数顺序', () => {
   assert.deepEqual(parseWws('wws recent keep on'),{cmd:'keep',rest:'on'});
@@ -54,6 +74,19 @@ test('近期记录开关、跨日差值、排位、PNG 和异常保护', async t
   await handleOneBot({post_type:'message',message_type:'private',user_id:1,raw_message:'wws me recent 7'},
     {},{recent:service.query});
   assert.equal((await sent.promise).type,'image');
+  const replies=[];
+  const done=Promise.withResolvers();
+  const ready=Promise.withResolvers();
+  globalThis.fetch.mock.mockImplementation(async (_,options)=>{
+    replies.push(JSON.parse(options.body).message[0].data.text);
+    if (replies.length===1) ready.resolve({text:'已开启'});
+    else done.resolve();
+    return Response.json({retcode:0});
+  });
+  await handleOneBot({post_type:'message',message_type:'group',group_id:878,user_id:1,raw_message:'wws recent on'},
+    {},{recent:()=>ready.promise});
+  await done.promise;
+  assert.deepEqual(replies,['正在启动recent功能，稍等','已开启']);
   assert.match((await query({period:'20261202-20261202'})).text,/总体  3/);
   assert.throws(()=>windowFor('401',now));
   assert.throws(()=>windowFor('20260230-20260301',now));
