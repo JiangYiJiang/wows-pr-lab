@@ -1,13 +1,8 @@
 'use strict';
-/**
- * 港口估值 PK 卡片（发给 QQ 的图）
- *
- * 与网页 /vpk 同一口径：两张圆形资产图按「圆面积 ∝ 港区总价值」缩放，
- * 所以半径比 = √(总值比)、面积比 = 总值比。
- */
+const ui=require('./cardui');
 
 const { C, esc, cut, num, nameSizeOf, F, CARD_WIDTH } = require('./card');
-const { chartSvg } = require('./portchart');
+const { CHARTS } = require('./portchart');
 
 const W = CARD_WIDTH;
 const PAD = 44;
@@ -102,7 +97,6 @@ function valPkCardSvg(a, b, opt = {}) {
   const sb = b.summary || {};
   const ta = Number(sa.total) || 0;
   const tb = Number(sb.total) || 0;
-  const tMax = Math.max(ta, tb) || 1;
   const nameA = pa.name || '玩家 A';
   const nameB = pb.name || '玩家 B';
   const lead = ta >= tb ? 'a' : 'b';
@@ -113,14 +107,11 @@ function valPkCardSvg(a, b, opt = {}) {
   const times = ta > 0 && tb > 0 ? Math.max(ta, tb) / Math.min(ta, tb) : null;
 
   const body = [];
-  const defs = [];
+  const defs = [ui.defs];
+  body.push(ui.logo('assets',54,15));
 
-  body.push(`<rect x="0" y="0" width="${W}" height="6" fill="url(#vrail)"/>`);
-  defs.push('<linearGradient id="vrail" x1="0" y1="0" x2="1" y2="0">' +
-    '<stop offset="0%" stop-color="#ff6b6b"/><stop offset="22%" stop-color="#ffa94d"/>' +
-    '<stop offset="42%" stop-color="#ffd43b"/><stop offset="60%" stop-color="#51cf66"/>' +
-    '<stop offset="80%" stop-color="#4cc9f0"/><stop offset="100%" stop-color="#8b7cf6"/>' +
-    '</linearGradient>');
+  body.push(`<rect x="0" y="0" width="${W}" height="6" fill="url(#uiRail)"/>`);
+
 
   /* 顶栏 */
   body.push(`<text x="${PAD}" y="50" fill="${C.dim}" font-size="${F.time}" letter-spacing="0.6">查询时间 ${fmtDate(opt.queriedAt)}</text>`);
@@ -153,47 +144,19 @@ function valPkCardSvg(a, b, opt = {}) {
   body.push(`<text x="${vx}" y="${py + 70}" fill="${C.dim2}" font-size="${F.label}" text-anchor="middle">${mixed ? '不比较高低' : ta === tb ? '估值相同' : esc(lead === 'a' ? nameA : nameB) + ' 领先'}</text>`);
   body.push(`<text x="${vx}" y="${py + 92}" fill="${C.dim2}" font-size="${F.label}" text-anchor="middle">${mixed ? '' : '差 ' + num(Math.abs(ta - tb))}</text>`);
 
-  /* 资产圆：面积 ∝ 总值 */
-  let y = py + ph + 52;
-  body.push(section(y, '资产圆', mixed || !times ? '面积按各自估值绘制' : '半径比 ' + Math.sqrt(times).toFixed(2) + ' · 面积比 ' + times.toFixed(2)));
-  y += 30;
-
-  const DMAX = 440;
-  const cy = y + DMAX + 8;              // 两圆底边对齐
-  const dA = DMAX * Math.sqrt(ta / tMax);
-  const dB = DMAX * Math.sqrt(tb / tMax);
-
-  function circleAt(account, d, cx) {
-    const out = [];
-    const k = d / 440;
-    // 圆太小时块内文字会糊成一团，干脆只留色块，数字交给下面的表
-    const res = chartSvg((account.ships || []).filter((s) => s.dv > 0), 'kind', {
-      minFont: Math.round(30 * k), minPct: Math.round(20 * k), maxFont: Math.round(54 * k),
-      labels: d >= 260,
-    });
-    if (res.svg) {
-      out.push(`<g transform="translate(${(cx - d / 2).toFixed(1)},${(cy - d).toFixed(1)}) scale(${(d / 1000).toFixed(4)})">` +
-        res.svg.replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '') + '</g>');
-    }
-    return out.join('');
+  let y=py+ph+52;
+  body.push(section(y,'舰种价值','折合达布隆'));
+  y+=28;
+  body.push(barHead(y,nameA,nameB));
+  const types=CHARTS.find(c=>c.key==='type');
+  for (const kind of types.order) {
+    const amount=v=>(v.ships||[]).reduce((sum,s)=>sum+(types.keyFn(s)===kind?s.dv||0:0),0);
+    const av=Math.round(amount(a)), bv=Math.round(amount(b));
+    if(!av&&!bv) continue;
+    y+=42;
+    body.push(barRow(y,kind,av,bv,num(av),num(bv),mixed?'—':sgnNum(av-bv)));
   }
-
-  const CGAP = 108;
-  const groupW = dA + CGAP + dB;
-  const startX = (W - groupW) / 2;
-  const cxA = startX + dA / 2;
-  const cxB = startX + dA + CGAP + dB / 2;
-  body.push(circleAt(a, dA, cxA));
-  body.push(circleAt(b, dB, cxB));
-
-  /* 圆下方：名字 + 总值 */
-  const capY = cy + 32;
-  body.push(`<text x="${cxA}" y="${capY}" fill="${HC.a}" font-size="${F.row}" font-weight="700" text-anchor="middle">${esc(cut(nameA, 18))}</text>`);
-  body.push(`<text x="${cxA}" y="${capY + 22}" fill="${C.dim2}" font-size="${F.rowDim}" text-anchor="middle">${num(ta)} 达布隆 · ${sa.pricedCount || 0} 艘</text>`);
-  body.push(`<text x="${cxB}" y="${capY}" fill="${HC.b}" font-size="${F.row}" font-weight="700" text-anchor="middle">${esc(cut(nameB, 18))}</text>`);
-  body.push(`<text x="${cxB}" y="${capY + 22}" fill="${C.dim2}" font-size="${F.rowDim}" text-anchor="middle">${num(tb)} 达布隆 · ${sb.pricedCount || 0} 艘</text>`);
-
-  y = capY + 56;
+  y+=60;
 
   /* 货币构成 */
   body.push(section(y, '货币构成', '统一折算成达布隆'));
@@ -212,7 +175,7 @@ function valPkCardSvg(a, b, opt = {}) {
     y += 36;
     body.push(barRow(y, r[0], Number(r[1]) || 0, Number(r[2]) || 0,
       num(Math.round(Number(r[1]) || 0)), num(Math.round(Number(r[2]) || 0)),
-      sgnNum((Number(r[1]) || 0) - (Number(r[2]) || 0))));
+      mixed ? '—' : sgnNum((Number(r[1]) || 0) - (Number(r[2]) || 0))));
   });
 
   /* 船池 */

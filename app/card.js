@@ -11,38 +11,10 @@
 
 const { scoreOf } = require('./scorer');
 
-const W = 1280; // 所有卡片统一宽度
+const ui=require('./cardui');
+const W = ui.layout.width; // 所有卡片统一宽度
 
-const C = {
-  bg1: '#0a0f1a',
-  bg2: '#0d1526',
-  card: 'rgba(255,255,255,0.035)',
-  line: 'rgba(255,255,255,0.09)',
-  line2: 'rgba(255,255,255,0.055)',
-  text: '#e8eef7',
-  dim: '#8b9bb4',
-  dim2: '#67788f',
-  cyan: '#4cc9f0',
-  violet: '#8b7cf6',
-  gold: '#e8b455',
-  pink: '#ff7ab8',
-  bad: '#ff7a59',
-};
-
-/** 全局字号表：三张卡片（战绩 / PK / 估值）共用，改这里就一起变 */
-const F = {
-  time: 12.5,   // 查询时间（带 letter-spacing 0.6）
-  meta: 14.5,   // 区服 — account_id
-  note: 13.5,   // 次要说明行（工会、注册时间、数据来源）
-  label: 12.5,  // 小标签、表头
-  tiny: 11.5,   // 最小注（轴刻度、英文缩写、页脚）
-  section: 16,  // 段标题（700 + letter-spacing 1）
-  row: 15,      // 表格主值（700）；同行的名称用 15 常规
-  rowDim: 13,   // 表格次要列
-  hero: 46,     // 卡片主数字
-  heroSm: 30,   // 次主数字（PR 分）
-  kpi: 26,      // KPI 数字
-};
+const {C,F}=ui;
 
 /** 名字越长字号越小，三张卡片同一套 */
 function nameSizeOf(name) {
@@ -78,15 +50,15 @@ function num(v, d = 0) {
 }
 
 const TIERS = [
-  { min: 2500, zh: '战舰仙人', color: '#e879f9', rainbow: true },
-  { min: 2250, zh: '神佬水平', color: '#7c3aed' },
-  { min: 2000, zh: '大佬水平', color: '#a855f7' },
-  { min: 1800, zh: '非常好', color: '#3b82f6' },
-  { min: 1600, zh: '很好', color: '#16a34a' },
-  { min: 1350, zh: '好', color: '#4ade80' },
-  { min: 1000, zh: '平均水平', color: '#eab308' },
-  { min: 600, zh: '低于平均', color: '#f97316' },
-  { min: 0, zh: '还需努力', color: '#ef4444' },
+  { min: 2500, zh: '战舰仙人', color: ui.palette[8], rainbow: true },
+  { min: 2250, zh: '神佬水平', color: ui.palette[7] },
+  { min: 2000, zh: '大佬水平', color: ui.palette[6] },
+  { min: 1800, zh: '非常好', color: ui.palette[5] },
+  { min: 1600, zh: '很好', color: ui.palette[4] },
+  { min: 1350, zh: '好', color: ui.palette[3] },
+  { min: 1000, zh: '平均水平', color: ui.palette[2] },
+  { min: 600, zh: '低于平均', color: ui.palette[1] },
+  { min: 0, zh: '还需努力', color: ui.palette[0] },
 ];
 
 /** 档位色：最高档是炫彩（走 #rb 渐变），其余用本色 */
@@ -116,9 +88,9 @@ function fmtDate(unix) {
 
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 
-/** 彩虹色：t=0 差（红）→ t=1 好（紫） */
+/** 彩虹色：t=0 差（红）→ t=1 炫彩 */
 function rainbow(t) {
-  return `hsl(${(282 * clamp01(t)).toFixed(0)}, 86%, 73%)`;
+  return Number.isFinite(t) ? ui.palette[Math.round(8*clamp01(t))] : C.dim;
 }
 
 /** 绝对标尺：每个指标固定「差→好」区间，跨玩家可比 */
@@ -126,7 +98,7 @@ const Q = {
   // 场数：10 场以下偏红，4000 场以上到紫（对数刻度）
   battles: (b) => rainbow((Math.log10(Math.max(1, Number(b) || 1) + 1) - 1.0) / 2.6),
   // 评分：直接取档位色，和评级条同一套尺度
-  score: (T) => { const tt = tierOf(Number(T) || 0); return tt.rainbow ? '#e879f9' : tt.color; },
+  score: T => tierPaint(tierOf(T)),
   // 七维 z：-0.9σ 红 → +0.6σ 紫
   z: (z) => rainbow((Number(z || 0) + 0.9) / 1.5),
   // 胜率：42% 红 → 62% 紫
@@ -310,37 +282,21 @@ function playerCardSvg(p, opt = {}) {
   body.push(`<text x="${padX}" y="${nameY + 52}" fill="${C.dim2}" font-size="13.5">所属工会：<tspan fill="${C.text}">${esc(clanTxt)}</tspan></text>`);
   body.push(`<text x="${padX}" y="${nameY + 76}" fill="${C.dim2}" font-size="13.5">注册时间：<tspan fill="${C.text}">${fmtDate(info.created)}</tspan></text>`);
 
-  // 右上：玩家头像（有图就贴图并裁成圆），没有就退回舰影徽章
-  const ex = W - padX - 46;
-  const ey = nameY - 20;
-  const ar = 46;
-  if (opt.avatar) {
-    body.push(`<defs><clipPath id="avclip"><circle cx="${ex}" cy="${ey}" r="${ar}"/></clipPath></defs>`);
-    body.push(`<image xlink:href="${esc(opt.avatar)}" x="${ex - ar}" y="${ey - ar}" width="${ar * 2}" height="${ar * 2}" preserveAspectRatio="xMidYMid slice" clip-path="url(#avclip)"/>`);
-    body.push(`<circle cx="${ex}" cy="${ey}" r="${ar}" fill="none" stroke="url(#iris)" stroke-width="2.6"/>`);
-  } else {
-    body.push(`<circle cx="${ex}" cy="${ey}" r="44" fill="rgba(76,201,240,0.07)" stroke="url(#iris)" stroke-width="2.4"/>`);
-    body.push(`<g transform="translate(${ex},${ey})" stroke="${C.cyan}" stroke-width="2.2" fill="none" stroke-linejoin="round" stroke-linecap="round">
-    <path d="M -25 8 L -19 21 L 19 21 L 25 8 Z"/>
-    <path d="M -14 8 L -14 2 L 14 2 L 14 8"/>
-    <path d="M -8 -3 L -8 -9 L 6 -9 L 6 -3"/>
-    <path d="M -3 -9 L -3 -16"/>
-    <path d="M -30 0 L -25 0 M 25 0 L 30 0"/>
-  </g>`);
-  }
+  body.push(ui.logo('player'));
 
   // ── 评级条：底色 = 该玩家 PR 档位对应的颜色（红 → 紫 → 炫彩）──
   let y = nameY + 98;
   const bandH = 62;
   const bandW = W - padX * 2;
   const tPaint = tierPaint(t);
-  body.push(`<rect x="${padX}" y="${y}" width="${bandW}" height="${bandH}" rx="14" fill="${tPaint}" opacity="${t.rainbow ? 0.22 : 0.15}"/>`);
+  body.push(`<rect x="${padX}" y="${y}" width="${bandW}" height="${bandH}" rx="14" fill="${tPaint}" opacity="${t.rainbow ? 1 : 0.15}"/>`);
   body.push(`<rect x="${padX}" y="${y}" width="5" height="${bandH}" rx="2.5" fill="${tPaint}"/>`);
-  body.push(`<text x="${padX + 22}" y="${y + 40}" fill="${tPaint}" font-size="26" font-weight="700">「${t.zh}」</text>`);
+  body.push(`<text x="${padX + 22}" y="${y + 40}" fill="${t.rainbow ? C.bg1 : tPaint}" font-size="26" font-weight="700">「${t.zh}」</text>`);
+  const bandInk=t.rainbow ? C.bg1 : tPaint;
   const tagW = 92 + t.zh.length * 26;
-  body.push(`<text x="${padX + tagW}" y="${y + 38}" fill="${C.dim}" font-size="13.5">${esc(nt.text)}</text>`);
-  body.push(`<text x="${W - padX - 150}" y="${y + 38}" fill="${C.dim}" font-size="13">PR</text>`);
-  body.push(`<text x="${W - padX - 16}" y="${y + 42}" fill="${tPaint}" font-size="30" font-weight="700" text-anchor="end">${num(T)}</text>`);
+  body.push(`<text x="${padX + tagW}" y="${y + 38}" fill="${t.rainbow ? C.bg1 : C.dim}" font-size="13.5">${esc(nt.text)}</text>`);
+  body.push(`<text x="${W - padX - 150}" y="${y + 38}" fill="${t.rainbow ? C.bg1 : C.dim}" font-size="13">PR</text>`);
+  body.push(`<text x="${W - padX - 16}" y="${y + 42}" fill="${bandInk}" font-size="30" font-weight="700" text-anchor="end">${num(T)}</text>`);
 
   // ── KPI ──────────────────────────────────────────────────
   y += bandH + 30;
@@ -348,8 +304,8 @@ function playerCardSvg(p, opt = {}) {
   const kpis = [
     ['战斗场数', num(battles), Q.battles(battles)],
     ['平均胜率', `${Number(pvp.winrate || 0).toFixed(2)}%`, dims.wr != null ? Q.z(dims.wr) : Q.wr(pvp.winrate)],
-    ['场均伤害', num(Math.round(pvp.avgDamage || 0)), dims.dmg != null ? Q.z(dims.dmg) : Q.text],
-    ['场均击杀', Number(pvp.avgFrags || 0).toFixed(2), dims.frags != null ? Q.z(dims.frags) : Q.text],
+    ['场均伤害', num(Math.round(pvp.avgDamage || 0)), dims.dmg != null ? Q.z(dims.dmg) : C.text],
+    ['场均击杀', Number(pvp.avgFrags || 0).toFixed(2), dims.frags != null ? Q.z(dims.frags) : C.text],
     ['场均经验', num(Math.round(pvp.avgXp || 0)), Q.xp(pvp.avgXp)],
   ];
   const colW = (W - padX * 2) / kpis.length;
@@ -409,20 +365,10 @@ function playerCardSvg(p, opt = {}) {
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="${C.bg1}"/><stop offset="1" stop-color="${C.bg2}"/>
     </linearGradient>
-    <linearGradient id="iris" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="${C.cyan}"/><stop offset="0.5" stop-color="${C.violet}"/><stop offset="1" stop-color="${C.gold}"/>
-    </linearGradient>
-    <linearGradient id="rb" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#ff6b6b"/>
-      <stop offset="0.18" stop-color="#ffa94d"/>
-      <stop offset="0.36" stop-color="#ffd43b"/>
-      <stop offset="0.55" stop-color="#51cf66"/>
-      <stop offset="0.75" stop-color="#4cc9f0"/>
-      <stop offset="1" stop-color="#8b7cf6"/>
-    </linearGradient>
+    ${ui.defs}
   </defs>
   <rect width="${W}" height="${H}" fill="url(#bg)"/>
-  <rect x="0" y="0" width="${W}" height="4" fill="url(#iris)" opacity="0.9"/>
+  <rect x="0" y="0" width="${W}" height="6" fill="url(#uiRail)"/>
   <g>
   ${body.join('\n  ')}
   </g>
@@ -437,10 +383,19 @@ function getSharp() {
   return sharpMod;
 }
 
-async function renderPng(svg) {
+async function renderPng(svg, scale=2) {
   const sharp = getSharp();
   if (!sharp) throw new Error('sharp 未安装（npm i sharp）');
-  return sharp(Buffer.from(svg)).png({ compressionLevel: 9 }).toBuffer();
+  const height=Number(svg.match(/<svg[^>]*height="([\d.]+)"/)?.[1]);
+  // 限制超长卡片的中间像素数，最终宽度始终为 1280。
+  const factor=height ? Math.max(1,Math.min(scale,Math.floor(Math.sqrt(24000000/(W*height))))) : 1;
+  let image=sharp(Buffer.from(svg),{density:72*factor});
+  if (factor>1) {
+    // 分两步生成像素，避免 SVG 加载器直接按最终宽度栅格化。
+    const {data,info}=await image.raw().toBuffer({resolveWithObject:true});
+    image=sharp(data,{raw:info}).resize({width:W,kernel:'lanczos3'});
+  }
+  return image.png({compressionLevel:6}).toBuffer();
 }
 
 module.exports = {

@@ -4,6 +4,22 @@ import { handleOneBot } from '../app/onebot.mjs';
 import { valuationText, valuationPkText } from '../worker/qq/format.js';
 import { valPkCardSvg } from '../app/valpkcard.js';
 import { valuationCardSvg } from '../app/valuationcard.js';
+import { palette } from '../app/cardui.js';
+import { Q, rainbow, playerCardSvg } from '../app/card.js';
+
+test('九档指标共用配色，静态估值显示单船和占比，最高档使用实底渐变',()=>{
+  assert.deepEqual([0,600,1000,1350,1600,1800,2000,2250,2500].map(Q.score),palette);
+  assert.deepEqual(palette.map((_,i)=>rainbow(i/8)),palette);
+  const svg=playerCardSvg({player:{name:'Example'},score:{T:2500}});
+  assert.match(svg,/fill="url\(#rb\)" opacity="1"/);
+  assert.doesNotMatch(svg,/fill="undefined"/);
+  const port=valuationCardSvg({summary:{total:100},ships:[
+    {name:'Test & A',dv:75,kind:'gold'},{name:'Test B',dv:25,kind:'credit'}]});
+  assert.match(port,/75\.0%/);
+  assert.match(port,/Test &amp; A/);
+  assert.match(port,/扫码授权/);
+  assert.doesNotMatch(port,/NaN|Infinity|资产圆/);
+});
 import { parseWeights } from '../app/weights.js';
 
 test('默认和合法权重保留，非法输入返回 400', () => {

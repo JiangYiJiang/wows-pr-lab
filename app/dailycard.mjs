@@ -1,3 +1,4 @@
+import ui from './cardui.js';
 import { C,esc,Q,rainbow } from './card.js';
 
 const format=n=>n.toLocaleString('en-US');
@@ -16,11 +17,8 @@ export function dailyCard(key,{rows,missing,trend}) {
     body.push(`<text x="${x}" y="${y}" font-size="${size}" fill="${color}" text-anchor="${anchor}" font-weight="${weight}">${esc(String(s))}</text>`);
   const title=(y,s)=>{rect(52,y-30,7,34,C.cyan,3);text(80,y,s,36,C.text,'start',700);};
   rect(0,0,1280,204,'url(#sky)',0);
-  rect(0,0,1280,6,'url(#line)',0);
-  body.push('<svg width="1280" height="204" overflow="hidden">');
-  for (const r of [55,108,162,216]) body.push(`<circle cx="1060" cy="120" r="${r}" stroke="#24435a" fill="none"/>`);
-  body.push('<path d="M860 120H1260M1060 6V245" stroke="#32526a"/><path d="M1060 120L1185 16A162 162 0 0 1 1222 120Z" fill="url(#sweep)"/><circle cx="1172" cy="87" r="7" fill="#77ebfa"/><circle cx="1172" cy="87" r="15" stroke="#77ebfa" fill="none"/>');
-  body.push('</svg>');
+  rect(0,0,1280,6,'url(#uiRail)',0);
+  body.push(ui.logo(trend?'weekly':'daily',130,36));
   text(54,59,'WOWS    /    ASIA      +      '+date,26,C.cyan,'start',700);
   text(48,147,heading,72,C.text,'start',700);
   const rated=rows.filter(p=>Number.isFinite(p.pr));
@@ -30,7 +28,7 @@ export function dailyCard(key,{rows,missing,trend}) {
   const prColor=v=>v==null?C.dim:Q.score(v);
   const prText=v=>v==null?'—':String(v);
   const summary=[
-    ['总场次',format(battles),rainbow(battles/50)],
+    ['总场次',format(battles),rainbow(battles/(trend?350:50))],
     ['平均胜率',pct(wins,battles),battles?Q.wr(wins/battles*100):C.dim],
     ['平均场均',battles?format(damage):'—',battles?dmgColor(damage):C.dim],
     ['平均PR',prText(avgPR),prColor(avgPR)],
@@ -70,7 +68,7 @@ export function dailyCard(key,{rows,missing,trend}) {
       rect(48,y,1184,84,C.card);
       const wr=Q.wr(100*w/n);
       line([short(name,18),w+' / '+n,prText(pr),pct(w,n),format(Math.round(d/n)),k,format(Math.round(xp/n))],
-        [C.text,rainbow(n/15),prColor(pr),wr,dmgColor(d/n),rainbow(k/15),Q.xp(xp/n)]);
+        [C.text,rainbow(n/(trend?105:15)),prColor(pr),wr,dmgColor(d/n),rainbow(k/(trend?105:15)),Q.xp(xp/n)]);
       rect(76,y+65,260,5,C.line);
       if(w) rect(76,y+65,260*w/n,5,wr);
       y+=96;
@@ -115,9 +113,9 @@ export function dailyCard(key,{rows,missing,trend}) {
     y+=522;
   }
   const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="${y+56}">
-    <defs><linearGradient id="sky"><stop stop-color="#121e36"/><stop offset="1" stop-color="#0b2635"/></linearGradient>
-    <linearGradient id="line"><stop stop-color="${C.cyan}"/><stop offset=".5" stop-color="${C.violet}"/><stop offset="1" stop-color="${C.gold}"/></linearGradient>
-    <linearGradient id="sweep" x2="0" y2="1"><stop stop-color="#4cc9f0" stop-opacity="0"/><stop offset="1" stop-color="#4cc9f0" stop-opacity=".5"/></linearGradient></defs>
+    <defs>${ui.defs}<linearGradient id="sky"><stop stop-color="#121e36"/><stop offset="1" stop-color="#0b2635"/></linearGradient>
+
+    </defs>
     <rect width="100%" height="100%" fill="${C.bg2}"/>${body.join('')}</svg>`;
   const textOut=[date+' '+heading,summary.map(([k,v])=>k+' '+v).join(' · '),
     ...(trend?trend.map(p=>md(p.key)+'  PR '+prText(p.pr)+'  胜率 '+(p.wr==null?'—':pct(p.wr,100))):[]),

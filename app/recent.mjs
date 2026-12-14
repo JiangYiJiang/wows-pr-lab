@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { BIND_FILE, trackedPlayers, toggleRecent, canKeep, getBinding } from './bind.mjs';
-import { C, esc, renderPng } from './card.js';
+import ui from './cardui.js';
+import { C, Q, rainbow, esc, renderPng } from './card.js';
 
 const day = 86400000;
 const local = t => new Date(t + 8 * 3600000).toISOString();
@@ -88,12 +89,18 @@ function report(name, rank, start, end, meta) {
   const body = rows.map((r,i) => {
     const header = r[1] === '场次';
     const color = header ? C.cyan : i===1 ? C.gold : C.text;
+    const ink=(v,j)=>{
+      if(header||!j) return color;
+      const n=parseFloat(String(v).replaceAll(',',''));
+      return [null,()=>rainbow(n/30),Q.wr,()=>rainbow((n-20000)/100000),
+        ()=>rainbow(n/2),Q.xp,()=>rainbow(n/80)][j](n);
+    };
     return '<g transform="translate(0 '+(160+64*i)+')"><rect x="32" width="1216" height="62" rx="8" fill="'+(header ? C.line : C.card)+'"/>'+
-      r.map((v,j) => '<text x="'+[52,420,585,755,905,1055,1220][j]+'" y="42" text-anchor="'+(j?'end':'start')+'" font-size="29" fill="'+color+'">'+esc(String(v).length>10 && !j ? String(v).slice(0,9)+'…' : String(v))+'</text>').join('')+'</g>';
+      r.map((v,j) => '<text x="'+[52,420,585,755,905,1055,1220][j]+'" y="42" text-anchor="'+(j?'end':'start')+'" font-size="29" fill="'+ink(v,j)+'">'+esc(String(v).length>10 && !j ? String(v).slice(0,9)+'…' : String(v))+'</text>').join('')+'</g>';
   }).join('');
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="${h}">
-    <rect width="100%" height="100%" fill="${C.bg2}"/><rect width="100%" height="6" fill="${C.cyan}"/>
-    <text x="48" y="75" font-size="44" font-weight="700" fill="${C.text}">${esc(title)}</text>
+    <defs>${ui.defs}</defs><rect width="100%" height="100%" fill="${C.bg2}"/><rect width="100%" height="6" fill="url(#uiRail)"/>
+    ${ui.logo('recent',102,26)}<text x="48" y="75" font-size="${title.length>26?34:44}" font-weight="700" fill="${C.text}">${esc(title)}</text>
     <text x="50" y="126" font-size="29" fill="${C.dim}">${range}</text>${body}
     <text x="50" y="${h-43}" font-size="27" fill="${C.dim}">${note}</text></svg>`;
   return { text, svg };

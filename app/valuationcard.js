@@ -1,151 +1,90 @@
 'use strict';
-/**
- * 港口估值卡片（发给 QQ 的图）
- *
- * 用户口径：只放网页上的四张资产圆，从上到下一字排开，其它区块一律不要。
- * 圆心由 app/portchart.js 在服务端用同一套 d3 布局现算，视觉与网页一致。
- */
+const {C,esc,cut,num}=require('./card');
+const {layout,type,frame}=require('./cardui');
+const {CHARTS}=require('./portchart');
+const {qrSvg,qrDefs}=require('./qrcode');
 
-const { C, esc, cut, num, nameSizeOf, F, CARD_WIDTH } = require('./card');
-const { chartSvg, CHARTS } = require('./portchart');
-const { qrSvg, qrDefs } = require('./qrcode');
-
-const W = CARD_WIDTH;
-const PAD = 44;
-const INNER = W - PAD * 2;
-
-const ROUND = 660;              // 每张圆的绘制边长
-const LEGEND_W = 300;           // 右侧图例列宽
-const GROUP_GAP = 60;           // 圆与图例之间的空隙
-// 整组（圆 + 图例）居中，圆在视觉上更重，左侧留白比右侧多 20px
-const GROUP_W = ROUND + GROUP_GAP + LEGEND_W;
-const ROUND_X = Math.round((W - GROUP_W) / 2) + 10;
-const LEGEND_X = ROUND_X + ROUND + GROUP_GAP;
-const RIGHT_EDGE = LEGEND_X + LEGEND_W;
-const ROUND_GAP = 34;           // 圆与圆之间的留白
-const TITLE_H = 40;             // 圆上方的标题行高
-
-const QR_SIZE = 228;
-const QR_X = W - PAD - QR_SIZE;
-const QR_Y = 44;
-
-const AUTH_BASE = 'https://pr.wows-tool.top/api/port/login?to=';
-
-function fmtDate(ts) {
-  const d = new Date(ts || Date.now());
-  const p = (n) => String(n).padStart(2, '0');
-  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
-}
-
-/** 右侧竖排图例：色点 + 名称 + 占比 + 艘数，整体相对圆垂直居中 */
-function legendColumn(items, x, yStart, roundH) {
-  const ROW = 44;
-  const NAME_FS = 22;
-  const PCT_FS = 22;
-  const CNT_FS = 17;
-  const h = items.length * ROW;
-  const y0 = yStart + Math.max(0, (roundH - h) / 2);
-  const out = [];
-  items.forEach((it, i) => {
-    const yy = y0 + i * ROW + 6;
-    out.push('<circle cx="' + (x + 8) + '" cy="' + (yy - 7.5).toFixed(1) + '" r="7.5" fill="' + it.color + '"/>');
-    out.push('<text x="' + (x + 28) + '" y="' + yy.toFixed(1) + '" fill="' + C.dim + '" font-size="' + NAME_FS + '">' + esc(it.name) + '</text>');
-    const pctTxt = it.pct.toFixed(1) + '%';
-    out.push('<text x="' + (x + 150) + '" y="' + yy.toFixed(1) + '" fill="' + C.text +
-      '" font-size="' + PCT_FS + '" font-weight="700">' + pctTxt + '</text>');
-    out.push('<text x="' + (x + 244) + '" y="' + yy.toFixed(1) + '" fill="' + C.dim2 +
-      '" font-size="' + CNT_FS + '">' + it.count + ' 艘</text>');
+function valuationCardSvg(d,opt={}) {
+  const {pad,gap,width,radius}=layout;
+  const inner=width-2*pad, col=(inner-gap)/2;
+  const p=d.player||{}, s=d.summary||{}, name=p.name||'未知玩家';
+  const ships=(d.ships||[]).filter(x=>x.dv>0).sort((a,b)=>b.dv-a.dv);
+  const total=s.total||0;
+  const amt=n=>num(Math.round(n));
+  const when=t=>new Date(Number(t)+28800000).toISOString().slice(0,16).replace('T',' ');
+  const snap=d.snapshotAt||d.auth?.snapshotAt;
+  const source=d.source==='official-port'?'实时港口':d.source==='official-snapshot'?
+    '港口快照'+(snap?' '+when(snap*1000):''):'仅出战船只';
+  const body=[];
+  const rect=(x,y,w,h,fill,r=radius)=>body.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${fill}"/>`);
+  const text=(x,y,v,size=type.row,color=C.text,end=false,bold=false)=>
+    body.push(`<text x="${x}" y="${y}" font-size="${size}" font-weight="${bold?700:400}" text-anchor="${end?'end':'start'}" fill="${color}">${esc(String(v))}</text>`);
+  text(pad,61,'WOWS  /  ASIA     ·     港口估值',26,C.cyan,false,true);
+  text(pad,137,cut(name,26),name.length>18?44:type.title,C.text,false,true);
+  text(pad,186,(p.id||'—')+'    /    '+source+'    /    查询于 '+when(opt.queriedAt||Date.now()),type.note,C.dim);
+  rect(pad,222,inner,190,'#14263c');
+  const kpis=[['总估值 · 达布隆',amt(total),C.gold],['已计价舰船',ships.length+' 艘',C.cyan],['单船均值',ships.length?amt(total/ships.length):'—','#c2acff']];
+  kpis.forEach(([label,value,color],i)=>{
+    const x=[82,566,914][i];
+    text(x,282,label,28,'#bed0e4');
+    text(x,360,value,i?type.value:58,color,false,true);
   });
-  return { svg: out.join(''), height: h };
-}
-
-function valuationCardSvg(d, opt = {}) {
-  const p = d.player || {};
-  const s = d.summary || {};
-  const auth = d.auth || {};
-  const ships = (d.ships || []).filter((x) => x.dv > 0);
-  const total = s.total || 0;
-
-  const body = [];
-  const defs = [];
-
-  body.push('<rect x="0" y="0" width="' + W + '" height="6" fill="url(#rail)"/>');
-  defs.push('<linearGradient id="rail" x1="0" y1="0" x2="1" y2="0">' +
-    '<stop offset="0%" stop-color="#ff6b6b"/><stop offset="22%" stop-color="#ffa94d"/>' +
-    '<stop offset="42%" stop-color="#ffd43b"/><stop offset="60%" stop-color="#51cf66"/>' +
-    '<stop offset="80%" stop-color="#4cc9f0"/><stop offset="100%" stop-color="#8b7cf6"/>' +
-    '</linearGradient>');
-  defs.push(qrDefs());
-
-  /* 顶栏：查询时间 */
-  body.push('<text x="' + PAD + '" y="50" fill="' + C.dim + '" font-size="' + F.time + '" letter-spacing="0.6">' +
-    '查询时间 ' + fmtDate(opt.queriedAt) + '</text>');
-
-  /* 玩家 */
-  const name = p.name || '未知玩家';
-  body.push('<text x="' + PAD + '" y="112" fill="' + C.text + '" font-size="' + nameSizeOf(name) + '" font-weight="700">' +
-    esc(name) + '</text>');
-  body.push('<text x="' + PAD + '" y="140" fill="' + C.dim + '" font-size="' + F.meta + '">' +
-    'ASIA — ' + esc(String(p.id || '—')) + '</text>');
-
-  /* 总价值 + 折算口径 + 授权状态 */
-  body.push('<text x="' + PAD + '" y="184" fill="' + C.dim + '" font-size="' + F.note + '">港区总价值 ' +
-    '<tspan fill="' + C.gold + '" font-size="30" font-weight="700">' + num(total) + '</tspan>' +
-    ' <tspan fill="' + C.dim + '">达布隆</tspan></text>');
-
-  const cx = PAD;
-  const cy = 214;
-  body.push('<text x="' + cx + '" y="' + cy + '" fill="' + C.dim2 + '" font-size="' + F.note + '">' +
-    '按 1 达布隆 = 1 钢铁 = 2 研发点 = 10 煤炭 = 1500 银币 折算</text>');
-  const src = String(d.source || '');
-  const snapAt = Number(d.snapshotAt || auth.snapshotAt || 0);
-  const authorized = src === 'official-port' || src === 'official-snapshot';
-  const authTxt = src === 'official-port' ? '实时港口'
-    : src === 'official-snapshot' ? '港口快照' + (snapAt ? ' ' + fmtDate(snapAt * 1000) : '')
-    : '战绩 · 仅出战船只';
-  const authX = cx + 600;
-  body.push('<text x="' + authX + '" y="' + cy + '" fill="' + C.dim2 + '" font-size="' + F.note + '">数据来源</text>');
-  body.push('<text x="' + (authX + 78) + '" y="' + cy + '" fill="' + (authorized ? '#51cf66' : C.gold) +
-    '" font-size="' + F.note + '" font-weight="700">' + authTxt + '</text>');
-
-  /* 右上角扫码授权 */
-  const authUrl = AUTH_BASE + encodeURIComponent('/valuation?q=' + encodeURIComponent(name));
-  const qr = qrSvg(authUrl, { x: QR_X, y: QR_Y, size: QR_SIZE });
-  body.push(qr.svg);
-  body.push('<text x="' + (QR_X + qr.size / 2) + '" y="' + (QR_Y + qr.size + 22) +
-    '" fill="' + C.dim2 + '" font-size="12.5" text-anchor="middle" letter-spacing="0.5">扫码授权 WG 账号</text>');
-
-  /* 四张圆，从上到下一字排开 */
-  let y = 336;
-  for (const cfg of CHARTS) {
-    const res = chartSvg(ships, cfg.key, { minFont: 30, minPct: 20, maxFont: 54 });
-
-    body.push('<text x="' + ROUND_X + '" y="' + (y + 14) + '" fill="' + C.dim + '" font-size="' + F.section +
-      '" font-weight="700" letter-spacing="1">' + esc(cfg.label) + '</text>');
-    body.push('<line x1="' + (ROUND_X + 84) + '" y1="' + (y + 9) + '" x2="' + RIGHT_EDGE + '" y2="' + (y + 9) +
-      '" stroke="' + C.line + '" stroke-width="1"/>');
-
-    const rx = ROUND_X;
-    const ry = y + TITLE_H;
-    if (res.svg) {
-      body.push('<g transform="translate(' + rx + ',' + ry + ') scale(' + (ROUND / 1000).toFixed(4) + ')">' +
-        res.svg.replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '') + '</g>');
+  const groups=CHARTS.map(({keyFn,label})=>{
+    const map=new Map();
+    for(const ship of ships) {
+      const key=keyFn(ship);
+      const row=map.get(key)||{name:key,value:0,count:0};
+      row.value+=ship.dv;
+      row.count++;
+      map.set(key,row);
     }
-
-    const lg = legendColumn(res.legend, LEGEND_X, ry, ROUND);
-    body.push(lg.svg);
-
-    y = ry + ROUND + ROUND_GAP;
+    const rows=[...map.values()].sort((a,b)=>b.value-a.value);
+    if(rows.length>6){
+      const tail=rows.splice(5);
+      rows.push({name:'其余合计',value:tail.reduce((a,r)=>a+r.value,0),count:tail.reduce((a,r)=>a+r.count,0)});
+    }
+    return {label,rows};
+  });
+  let y=436;
+  for(let k=0;k<4;k+=2){
+    const h=98+Math.max(1,groups[k].rows.length,groups[k+1].rows.length)*74;
+    for(const i of [k,k+1]){
+      const x=pad+(i%2)*(col+gap);
+      const {label,rows}=groups[i];
+      const accent=[C.gold,C.cyan,'#c1a5ff','#65e1bd'][i];
+      rect(x,y,col,h,C.card);
+      text(x+24,y+50,label,32,accent,false,true);
+      text(x+col-24,y+48,'折合达布隆   /   占比',22,C.dim,true);
+      if(!rows.length) text(x+24,y+116,'暂无计价数据',26,C.dim);
+      rows.forEach((row,j)=>{
+        const top=y+108+74*j;
+        const share=total?row.value/total:0;
+        text(x+24,top,row.name);
+        text(x+220,top,row.count+' 艘',23,C.dim,true);
+        text(x+414,top,amt(row.value),28,C.text,true,true);
+        text(x+col-24,top,(100*share).toFixed(1)+'%',26,accent,true,true);
+        rect(x+24,top+18,col-48,8,C.line,4);
+        rect(x+24,top+18,Math.min(1,share)*(col-48),8,accent,4);
+      });
+    }
+    y+=h+gap;
   }
-
-  const H = Math.round(y + 6);
-
-  return '<svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H +
-    '" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">' +
-    '<defs>' + defs.join('') + '</defs>' +
-    '<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="' + C.bg1 + '"/>' +
-    body.join('') +
-    '</svg>';
+  const bottom=Math.max(360,102+ships.slice(0,5).length*60);
+  rect(pad,y,inner,bottom,C.card);
+  text(76,y+56,'高价值舰船',type.section,C.text,false,true);
+  text(864,y+54,'达布隆',type.note,C.dim,true);
+  ships.slice(0,5).forEach((ship,i)=>{
+    const yy=y+116+i*60;
+    text(76,yy,'0'+(i+1),26,C.cyan);
+    text(144,yy,cut(ship.name||String(ship.sid),16),28,C.text,false,true);
+    text(642,yy,ship.typeCn||'—',24,C.dim,true);
+    text(864,yy,amt(ship.dv),30,C.gold,true,true);
+  });
+  const qr=qrSvg('https://pr.wows-tool.top/api/port/login?to='+encodeURIComponent('/valuation?q='+encodeURIComponent(name)),{x:946,y:y+40,size:236});
+  body.push(qr.svg);
+  text(1172,y+322,'扫码授权 WG 账号',25,C.dim,true);
+  y+=bottom;
+  text(pad,y+52,'1 达布隆 = 1 钢铁 = 2 研发点 = 10 煤炭 = 1,500 银币',24,C.dim);
+  return frame('port',y+90,body.join(''),qrDefs());
 }
-
-module.exports = { valuationCardSvg };
+module.exports={valuationCardSvg};

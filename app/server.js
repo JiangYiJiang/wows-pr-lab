@@ -33,32 +33,6 @@ const { valPkCardSvg } = require('./valpkcard');
 /** 卡片渲染：结果按玩家名缓存 5 分钟，避免群里刷屏时反复渲染 */
 const cardCache = new Map();
 
-/**
- * 玩家头像：官方 API 不提供头像，只能由站长把图放到 app/public/avatar/<account_id>.<ext>。
- * 这里读磁盘转成 data URI 交给 SVG（librsvg 不能自己拉网络图）。
- */
-const AVATAR_DIR = path.join(__dirname, 'public', 'avatar');
-const avatarCache = new Map();
-function avatarDataUri(id) {
-  if (!id) return null;
-  const key = String(id);
-  const hit = avatarCache.get(key);
-  if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.uri;
-  for (const ext of ['png', 'jpg', 'jpeg', 'webp']) {
-    const file = path.join(AVATAR_DIR, key + '.' + ext);
-    try {
-      const st = fs.statSync(file);
-      if (!st.isFile()) continue;
-      const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
-      const uri = `data:${mime};base64,${fs.readFileSync(file).toString('base64')}`;
-      avatarCache.set(key, { uri, at: Date.now() });
-      return uri;
-    } catch { /* 没这个文件就试下一种后缀 */ }
-  }
-  avatarCache.set(key, { uri: null, at: Date.now() });
-  return null;
-}
-
 /** PK 卡片：按两边玩家名与总分缓存 5 分钟 */
 const pkCardCache = new Map();
 async function renderPkCardPng(payload) {
@@ -104,7 +78,6 @@ async function renderPlayerCardPng(payload, origin) {
   const svg = playerCardSvg(payload, {
     origin,
     dist: calibration.dist || null,
-    avatar: avatarDataUri(payload.player && payload.player.id),
     queriedAt: payload.queriedAt || Date.now(),
   });
   const png = await renderCardPng(svg);

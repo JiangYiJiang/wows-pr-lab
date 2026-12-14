@@ -16,6 +16,7 @@
 const { C, F, esc, cut, num, tierOf, tierPaint, sectionTitle, nameSizeOf, CARD_WIDTH } = require('./card');
 const { scoreOf } = require('./scorer');
 
+const ui=require('./cardui');
 const W = CARD_WIDTH; // 1280，所有卡片统一宽度
 const PAD = 44;
 const INNER = W - PAD * 2;
@@ -198,8 +199,9 @@ function pkCardSvg(pk, opt = {}) {
     </linearGradient>
   </defs>`);
   body.push(`<rect x="0" y="0" width="${W}" height="100%" fill="url(#pkg)"/>`);
-  body.push(`<rect x="0" y="0" width="${W}" height="3" fill="url(#rb)" opacity="0.85"/>`);
+  body.push(`<rect x="0" y="0" width="${W}" height="6" fill="url(#uiRail)"/>`);
 
+  body.push(ui.logo('compare',54,15));
   // ── 查询时间 ──────────────────────────────────────────────
   body.push(`<text x="${PAD}" y="50" fill="${C.dim2}" font-size="${F.time}" letter-spacing="0.6">查询时间 ${qTxt}</text>`);
   if (pk.metaWarning) body.push(`<text x="320" y="50" fill="${C.gold}" font-size="18" font-weight="700">${esc(pk.metaWarning)}</text>`);
@@ -227,11 +229,11 @@ function pkCardSvg(pk, opt = {}) {
 
   body.push(`<text x="${PAD + 26}" y="${py0 + 44}" fill="${HC.a}" font-size="13" letter-spacing="1">PR</text>`);
   body.push(`<text x="${PAD + 26}" y="${py0 + 88}" fill="${tierPaint(tA)}" font-size="46" font-weight="800">${num(a.T)}</text>`);
-  body.push(`<text x="${PAD + 26}" y="${py0 + 108}" fill="${HC.a}" font-size="12.5">${esc(tA.label)} · 前 ${esc(String(Number(a.percentile || 0).toFixed(2)))}%</text>`);
+  body.push(`<text x="${PAD + 26}" y="${py0 + 108}" fill="${HC.a}" font-size="12.5">${esc(tA.zh)} · 前 ${esc(String(Number(a.percentile || 0).toFixed(2)))}%</text>`);
 
   body.push(`<text x="${W - PAD - 26}" y="${py0 + 44}" fill="${HC.b}" font-size="13" text-anchor="end" letter-spacing="1">PR</text>`);
   body.push(`<text x="${W - PAD - 26}" y="${py0 + 88}" fill="${tierPaint(tB)}" font-size="46" font-weight="800" text-anchor="end">${num(b.T)}</text>`);
-  body.push(`<text x="${W - PAD - 26}" y="${py0 + 108}" fill="${HC.b}" font-size="12.5" text-anchor="end">${esc(tB.label)} · 前 ${esc(String(Number(b.percentile || 0).toFixed(2)))}%</text>`);
+  body.push(`<text x="${W - PAD - 26}" y="${py0 + 108}" fill="${HC.b}" font-size="12.5" text-anchor="end">${esc(tB.zh)} · 前 ${esc(String(Number(b.percentile || 0).toFixed(2)))}%</text>`);
 
   const gap = Number(l1.gap || 0);
   body.push(`<text x="${vx}" y="${py0 + 46}" fill="${C.dim2}" font-size="12.5" text-anchor="middle">差值</text>`);
@@ -335,11 +337,7 @@ function pkCardSvg(pk, opt = {}) {
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${Math.round(H)}" viewBox="0 0 ${W} ${Math.round(H)}">
   <defs>
-    <linearGradient id="rb" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#ff6b6b"/><stop offset="0.2" stop-color="#ffa94d"/>
-      <stop offset="0.4" stop-color="#ffd43b"/><stop offset="0.6" stop-color="#51cf66"/>
-      <stop offset="0.8" stop-color="#4cc9f0"/><stop offset="1" stop-color="#8b7cf6"/>
-    </linearGradient>
+    ${ui.defs}
   </defs>
   <rect x="0" y="0" width="${W}" height="${H}" fill="#0a0f1a"/>
   ${body.join('\n  ')}

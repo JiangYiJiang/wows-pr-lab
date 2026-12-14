@@ -1,5 +1,6 @@
 'use strict';
 
+const ui=require('./cardui');
 const { CARD_WIDTH: W, C, F, esc } = require('./card');
 
 function helpCardSvg(commands, guide) {
@@ -21,15 +22,7 @@ function helpCardSvg(commands, guide) {
   text(450, 156, guide ? 'wws help info' : rows.get('help').example, 44, C.cyan, 700);
   text(54, 222, guide ? '每次发送一条指令，用空格分隔各项参数。' : '把「昵称」换成游戏昵称，绑定后用 me 代表自己。', 32, C.dim);
 
-  // 罗盘沿用战绩卡片的渐变描边。
-  body.push('<g transform="translate(1128 140)" fill="none" stroke="url(#iris)">',
-    '<circle r="84" stroke-width="3"/><circle r="59" opacity=".45"/>');
-  for (let i = 0; i < 36; i++) {
-    body.push(`<path transform="rotate(${i * 10})" stroke="${C.dim}" stroke-width="2" d="M0 -78V${i % 3 ? -72 : -65}"/>`);
-  }
-  body.push(`<g transform="rotate(32)" stroke="none"><path d="M0 -58L17 0L0 -8L-17 0Z" fill="${C.cyan}"/>
-    <path d="M0 58L17 0L0 8L-17 0Z" fill="${C.violet}"/></g></g>`);
-
+  body.push(ui.logo('help',132,54));
   let y = 284;
   if (guide) {
     for (const [index,[title,items]] of guide.entries()) {
@@ -87,9 +80,9 @@ function helpCardSvg(commands, guide) {
   }
   const h = y + (guide ? 12 : 60);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${h}" viewBox="0 0 ${W} ${h}">
-    <defs><linearGradient id="bg" x2="0" y2="1"><stop stop-color="${C.bg1}"/><stop offset="1" stop-color="${C.bg2}"/></linearGradient>
-    <linearGradient id="iris"><stop stop-color="#ff6b6b"/><stop offset=".28" stop-color="${C.gold}"/><stop offset=".52" stop-color="#51cf66"/><stop offset=".76" stop-color="${C.cyan}"/><stop offset="1" stop-color="${C.violet}"/></linearGradient></defs>
-    <rect width="100%" height="100%" fill="url(#bg)"/><rect width="100%" height="6" fill="url(#iris)"/>
+    <defs>${ui.defs}<linearGradient id="bg" x2="0" y2="1"><stop stop-color="${C.bg1}"/><stop offset="1" stop-color="${C.bg2}"/></linearGradient>
+</defs>
+    <rect width="100%" height="100%" fill="url(#bg)"/><rect width="100%" height="6" fill="url(#uiRail)"/>
     ${body.join('')}
   </svg>`;
 }
