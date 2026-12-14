@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {runDaily,dailyPR} from '../app/daily.mjs';
+import {runDaily,dailyPR,weeklyReport} from '../app/daily.mjs';
 import {scoreAccount} from '../app/scorer.js';
 import {dailyCard} from '../app/dailycard.mjs';
 import {renderPng} from '../app/card.js';
@@ -51,6 +51,24 @@ test('日报只发白名单，去重绑定，首日建基准，跨日只发一�
   await tick();
   assert.equal(calls,2);
   assert.equal(sent,1);
+  for(let d=16;d<=21;d++){
+    now+=86400000;
+    await tick();
+  }
+  assert.equal(sent,8);
+  await tick();
+  assert.equal(sent,8);
+  assert.equal(fs.readdirSync(path.join(root,'123456')).length,8);
+});
+
+test('周报逐日统计胜率，缺失日期断线，整周按累计差值统计',()=>{
+  const days=Array.from({length:8},(_,i)=>{
+    const v=[i*2,i,0,0,0,0],z=v.map(()=>0);
+    return {key:String(20261214+i),data:i===3?{}:{1:{rows:{1:[v,v,z,z,z]}}}};
+  });
+  const report=weeklyReport(new Map([['1','Test']]),days);
+  assert.deepEqual(report.trend.map(d=>d.wr),[50,50,null,null,50,50,50]);
+  assert.equal(report.rows[0].total[0],14);
 });
 
 test('日报模拟卡片与无出击日',async()=>{
@@ -67,5 +85,14 @@ test('日报模拟卡片与无出击日',async()=>{
   const img=await renderPng(svg);
   assert.equal(img.readUInt32BE(16),1280);
   if(process.env.DAILY_PREVIEW) fs.writeFileSync(process.env.DAILY_PREVIEW,img);
+  const trend=[1450,1870,1695,2150,1890,2310,2010].map((pr,i)=>({
+    key:String(20261214+i),pr,wr:[51,63,48,57,52,71,59][i]}));
+  const week=dailyCard('20261220',{rows,trend});
+  assert.match(week.svg,/本周高光/);
+  assert.match(week.svg,/最多场次/);
+  assert.doesNotMatch(week.svg,/今日高光|WWS日报/);
+  const weekly=await renderPng(week.svg);
+  assert.equal(weekly.readUInt32BE(16),1280);
+  if(process.env.WEEK_PREVIEW) fs.writeFileSync(process.env.WEEK_PREVIEW,weekly);
   assert.match(dailyCard('20261214',{rows:[],missing:0,idle:3},{}).svg,/没有新增/);
 });

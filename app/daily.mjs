@@ -71,6 +71,19 @@ export function summarize(players,before,after,meta,refs) {
   return {rows,missing,idle};
 }
 
+export function weeklyReport(players,days,meta,refs) {
+  const start={};
+  const trend=days.slice(0,7).map(({key,data},i)=>{
+    for (const [id,s] of Object.entries(data)) start[id] ??= s;
+    const {rows}=summarize(players,data,days[i+1].data,meta,refs);
+    const rated=rows.filter(p=>Number.isFinite(p.pr));
+    const battles=rows.reduce((n,p)=>n+p.total[0],0);
+    return {key,pr:rated.length?Math.round(rated.reduce((n,p)=>n+p.pr,0)/rated.length):null,
+      wr:battles?100*rows.reduce((n,p)=>n+p.total[1],0)/battles:null};
+  });
+  return {...summarize(players,start,days[7].data,meta,refs),trend};
+}
+
 export async function runDaily(capture,meta,options={}) {
   const groups=new Set((process.env.WWS_DAILY_GROUPS||'').split(/[,\s]+/).filter(s=>/^[1-9]\d{4,11}$/.test(s)));
   for (const group of groups) {
@@ -97,10 +110,12 @@ async function processGroup(group,capture,meta,{clock=Date.now,call=onebot,looku
   const state=load(today) || {data:{}};
   const elapsed=day-untilReset(now);
   const upgrade=refs && state.delivery==='baseline' && !state.checkedScoring;
-  if (state.complete && state.delivery && !upgrade) return;
+  const monday=new Date(now+4*3600000).getUTCDay()===1;
+  const weeklyDue=()=>monday && elapsed<4*3600000 && state.delivery==='sent' && !state.weekly;
+  if (state.complete && state.delivery && !upgrade && !weeklyDue()) return;
   const previous=load(yesterday);
   for (const f of fs.readdirSync(dir)) {
-    if (/^\d{8}\.gz$/.test(f) && f.slice(0,8)<yesterday) fs.unlinkSync(path.join(dir,f));
+    if (/^\d{8}\.gz$/.test(f) && f.slice(0,8)<date(now-7*day)) fs.unlinkSync(path.join(dir,f));
   }
   const players=await roster(group,call,lookup);
   for (const id of players.keys()) {
@@ -118,19 +133,30 @@ async function processGroup(group,capture,meta,{clock=Date.now,call=onebot,looku
   // 首次部署先建基准。超过上午 8 点不补发过期日报。
   if (!previous || elapsed>=4*3600000 || !players.size) state.delivery ||= 'baseline';
   save(state);
-  if (state.delivery || (!state.complete && elapsed<30*60000)) return;
-  const report=summarize(players,previous.data,state.data,meta,refs);
-  const {svg,text}=dailyCard(yesterday,report,meta);
-  let image;
-  try { image=await renderPng(svg); } catch { console.warn('[daily] using text'); }
-  const send=segment=>call('send_group_msg',{group_id:Number(group),message:[segment]});
-  // 先落盘。网络超时可能已经送达，不重发状态未知的消息。
-  state.delivery='pending';
-  save(state);
-  let res=image && await send({type:'image',data:{file:'base64://'+image.toString('base64')}});
-  if (!image || res.status==='failed') res=await send({type:'text',data:{text}});
-  if (res.retcode===0) state.delivery='sent';
-  else if (res.status==='failed') state.delivery=null;
-  save(state);
-  console.log('[daily]',yesterday,state.delivery || 'rejected');
+  if (!state.delivery && (state.complete || elapsed>=30*60000)) {
+    await deliver('delivery',summarize(players,previous.data,state.data,meta,refs));
+  }
+  if (weeklyDue() && players.size) {
+    const days=Array.from({length:8},(_,i)=>{
+      const key=date(now-(7-i)*day);
+      return {key,data:i===7?state.data:(load(key)?.data || {})};
+    });
+    await deliver('weekly',weeklyReport(players,days,meta,refs));
+  }
+
+  async function deliver(field,report) {
+    const {svg,text}=dailyCard(yesterday,report);
+    let image;
+    try { image=await renderPng(svg); } catch { console.warn('[daily] using text'); }
+    const send=segment=>call('send_group_msg',{group_id:Number(group),message:[segment]});
+    // 先落盘。网络超时可能已经送达，不重发状态未知的消息。
+    state[field]='pending';
+    save(state);
+    let res=image && await send({type:'image',data:{file:'base64://'+image.toString('base64')}});
+    if (!image || res.status==='failed') res=await send({type:'text',data:{text}});
+    if (res.retcode===0) state[field]='sent';
+    else if (res.status==='failed') state[field]=null;
+    save(state);
+    console.log('[daily]',yesterday,field,state[field] || 'rejected');
+  }
 }
