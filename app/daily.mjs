@@ -4,6 +4,7 @@ import {gzipSync,gunzipSync} from 'node:zlib';
 import {getBinding,BIND_FILE} from './bind.mjs';
 import {date,difference,untilReset} from './recent.mjs';
 import {dailyCard} from './dailycard.mjs';
+import {scoreAccount,WEIGHTS} from './scorer.js';
 import {renderPng} from './card.js';
 
 const day=86400000;
@@ -29,7 +30,27 @@ export async function roster(group,call=onebot,lookup=getBinding) {
   return players;
 }
 
-export function summarize(players,before,after) {
+export function dailyPR(a,b,random,ranked,meta,refs) {
+  if (!refs || !a.scoring || !b.scoring) return null;
+  const merged=new Map();
+  for (const [mode,list] of [random,ranked].entries()) {
+    for (const [sid,stats] of list) {
+      const start=a.rows[sid]?.[mode?4:0][0] ? a.scoring[sid]?.[mode] : [0,0,0];
+      const extra=b.scoring[sid]?.[mode]?.map((v,i)=>
+        Number.isFinite(v) && Number.isFinite(start?.[i]) && v>=start[i] ? v-start[i] : null);
+      if (!extra || extra[0]==null || extra[1]==null) return null;
+      const values=[...stats,...extra];
+      const prev=merged.get(sid);
+      merged.set(sid,prev ? values.map((v,i)=>v==null || prev[i]==null ? null : v+prev[i]) : values);
+    }
+  }
+  const ships=Array.from(merged,([sid,[b,wins,dmg,frags,xp,surv,scout,pot,cap]])=>
+    ({sid,b,wins,dmg,frags,xp,surv,scout,pot,cap}));
+  const result=scoreAccount({ships,meta},{...refs,weights:WEIGHTS,omitMissingCap:true});
+  return result.shipsCount ? result.T : null;
+}
+
+export function summarize(players,before,after,meta,refs) {
   const rows=[];
   let missing=0, idle=0;
   for (const [id,name] of players) {
@@ -40,7 +61,10 @@ export function summarize(players,before,after) {
       const ranked=difference(a,b,true);
       const total=totals[0].map((x,i)=>x+totals[4][i]);
       if (!total[0]) { idle++; continue; }
-      rows.push({name,total,modes:totals.slice(1),ships:[...ships,...ranked.ships],start:a.time,end:b.time});
+      let pr=null;
+      try { pr=dailyPR(a,b,ships,ranked.ships,meta,refs); }
+      catch { console.warn('[daily] PR unavailable'); }
+      rows.push({name,total,pr});
     } catch { missing++; }
   }
   rows.sort((a,b)=>b.total[1]-a.total[1] || b.total[0]-a.total[0]);
@@ -58,7 +82,7 @@ export async function runDaily(capture,meta,options={}) {
   }
 }
 
-async function processGroup(group,capture,meta,{clock=Date.now,call=onebot,lookup=getBinding,
+async function processGroup(group,capture,meta,{clock=Date.now,call=onebot,lookup=getBinding,refs,
   root=path.join(path.dirname(BIND_FILE),'daily')}={}) {
   const now=clock(), today=date(now), yesterday=date(now-day);
   const dir=path.join(root,group);
@@ -72,25 +96,30 @@ async function processGroup(group,capture,meta,{clock=Date.now,call=onebot,looku
   };
   const state=load(today) || {data:{}};
   const elapsed=day-untilReset(now);
-  if (state.complete && state.delivery) return;
+  const upgrade=refs && state.delivery==='baseline' && !state.checkedScoring;
+  if (state.complete && state.delivery && !upgrade) return;
   const previous=load(yesterday);
   for (const f of fs.readdirSync(dir)) {
     if (/^\d{8}\.gz$/.test(f) && f.slice(0,8)<yesterday) fs.unlinkSync(path.join(dir,f));
   }
   const players=await roster(group,call,lookup);
   for (const id of players.keys()) {
-    if (state.data[id]) continue;
+    const old=state.data[id];
+    if (old && (!upgrade || old.scoring)) continue;
     try {
       const s=await capture(id,today);
-      if (date(s.time)===today) state.data[id]=s;
+      if (date(s.time)!==today) continue;
+      if (!old) state.data[id]=s;
+      else if (difference(old,s,false).totals.every(v=>!v[0])) old.scoring=s.scoring;
     } catch { /* 15 分钟后补采 */ }
   }
   state.complete=[...players.keys()].every(id=>state.data[id]);
+  if (refs) state.checkedScoring=true;
   // 首次部署先建基准。超过上午 8 点不补发过期日报。
   if (!previous || elapsed>=4*3600000 || !players.size) state.delivery ||= 'baseline';
   save(state);
   if (state.delivery || (!state.complete && elapsed<30*60000)) return;
-  const report=summarize(players,previous.data,state.data);
+  const report=summarize(players,previous.data,state.data,meta,refs);
   const {svg,text}=dailyCard(yesterday,report,meta);
   let image;
   try { image=await renderPng(svg); } catch { console.warn('[daily] using text'); }

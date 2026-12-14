@@ -243,7 +243,10 @@ function scoreAccount(input, refs) {
     if (!m) continue;
     const base = findBaseline(baseline, m);
     if (!base) continue;
-    const { C, z } = shipComposite(s, base, m.type, sigma, weightTable);
+    const weights = refs.omitMissingCap && s.cap == null
+      ? { ...weightTable, [m.type]: { ...(weightTable[m.type] || weightTable.Cruiser), cap: 0 } }
+      : weightTable;
+    const { C, z } = shipComposite(s, base, m.type, sigma, weights);
     const shrink = s.b / (s.b + SHRINK_K);
     const zs = C * shrink;
     num += s.b * zs; den += s.b;

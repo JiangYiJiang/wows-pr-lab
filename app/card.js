@@ -446,5 +446,5 @@ async function renderPng(svg) {
 module.exports = {
   playerCardSvg, renderPng, CARD_WIDTH: W,
   // PK 卡片复用这些样式与工具
-  C, F, esc, cut, num, tierOf, tierPaint, sectionTitle, nameSizeOf,
+  C, F, Q, rainbow, esc, cut, num, tierOf, tierPaint, sectionTitle, nameSizeOf,
 };

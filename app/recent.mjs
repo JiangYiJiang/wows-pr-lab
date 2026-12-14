@@ -17,7 +17,7 @@ const zero = () => fields.map(() => 0);
 
 export function snapshot(ships, time) {
   if (!Array.isArray(ships) || !ships.length) throw Error('未找到公开战绩，请检查账号可见性。');
-  const rows = {};
+  const rows = {}, scoring={};
   for (const ship of ships) {
     if (!Number.isInteger(ship.ship_id) || rows[ship.ship_id]) throw Error(invalid);
     rows[ship.ship_id] = modes.map(m => {
@@ -26,10 +26,15 @@ export function snapshot(ships, time) {
       return v;
     });
     const [all,a,b,c] = rows[ship.ship_id];
+    scoring[ship.ship_id]=[ship.pvp,ship.rank_solo].map(v=>[
+      v.damage_scouting ?? null,
+      Number.isFinite(v.art_agro+v.torpedo_agro) ? v.art_agro+v.torpedo_agro : null,
+      v.capture_points ?? null,
+    ]);
     // WG 部分历史击杀数与分组之和不同，只核对场次、胜场与伤害。
     if ([0,1,2].some(i => all[i] !== a[i]+b[i]+c[i])) throw Error(invalid);
   }
-  return { time, rows };
+  return { time, rows, scoring };
 }
 
 export function difference(start, end, rank) {
@@ -201,7 +206,10 @@ export function createRecent(api, meta, clock = Date.now, root = path.join(path.
     } finally { busy=false; }
   }
   async function dailySnapshot(id, key) {
-    if (active(id) && fs.existsSync(file(id,key))) return read(id,key);
+    if (active(id) && fs.existsSync(file(id,key))) {
+      const s=read(id,key);
+      if (s.scoring) return s;
+    }
     return capture(id);
   }
   return { query,tick,dailySnapshot };

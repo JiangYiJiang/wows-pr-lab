@@ -1294,7 +1294,7 @@ if (require.main === module) server.listen(PORT, HOST, () => {
     const collect = () => loadRecent().then(async r => {
       const tasks = [r.tick()];
       if (process.env.WWS_DAILY_GROUPS) {
-        tasks.push(import('./daily.mjs').then(m => m.runDaily(r.dailySnapshot,shipMeta)));
+        tasks.push(import('./daily.mjs').then(m => m.runDaily(r.dailySnapshot,shipMeta,{refs:{baseline,sigma,calibration}})));
       }
       const results = await Promise.allSettled(tasks);
       results.forEach((v,i) => {
