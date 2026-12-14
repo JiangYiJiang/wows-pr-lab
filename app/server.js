@@ -1291,7 +1291,16 @@ const server = http.createServer(async (req, res) => {
 module.exports = server;
 if (require.main === module) server.listen(PORT, HOST, () => {
   if (APP_ID) {
-    const collect = () => loadRecent().then(r => r.tick()).catch(() => console.warn('[recent] collection failed'));
+    const collect = () => loadRecent().then(async r => {
+      const tasks = [r.tick()];
+      if (process.env.WWS_DAILY_GROUPS) {
+        tasks.push(import('./daily.mjs').then(m => m.runDaily(r.dailySnapshot,shipMeta)));
+      }
+      const results = await Promise.allSettled(tasks);
+      results.forEach((v,i) => {
+        if (v.status==='rejected') console.warn(i ? '[daily] collection failed' : '[recent] collection failed');
+      });
+    }).catch(() => console.warn('[recent] collection failed'));
     collect();
     setInterval(collect, 15 * 60 * 1000).unref();
     // 独立对齐北京时间 04:00，保留上面的漏采重试。

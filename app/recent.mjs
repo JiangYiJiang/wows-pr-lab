@@ -8,7 +8,7 @@ const day = 86400000;
 const local = t => new Date(t + 8 * 3600000).toISOString();
 const stamp = t => local(t).slice(0,16).replace('T',' ');
 // 快照键按北京时间 04:00 换日，卡片仍显示实际北京时间。
-const date = t => local(t - 4 * 3600000).slice(0,10).replaceAll('-','');
+export const date = t => local(t - 4 * 3600000).slice(0,10).replaceAll('-','');
 export const untilReset = now => day - ((now + 4 * 3600000) % day);
 const modes = ['pvp','pvp_solo','pvp_div2','pvp_div3','rank_solo'];
 const fields = ['battles','wins','damage_dealt','frags','xp','survived_battles'];
@@ -200,5 +200,9 @@ export function createRecent(api, meta, clock = Date.now, root = path.join(path.
       }
     } finally { busy=false; }
   }
-  return { query,tick };
+  async function dailySnapshot(id, key) {
+    if (active(id) && fs.existsSync(file(id,key))) return read(id,key);
+    return capture(id);
+  }
+  return { query,tick,dailySnapshot };
 }

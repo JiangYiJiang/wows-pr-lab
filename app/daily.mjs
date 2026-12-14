@@ -1,0 +1,107 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {gzipSync,gunzipSync} from 'node:zlib';
+import {getBinding,BIND_FILE} from './bind.mjs';
+import {date,difference,untilReset} from './recent.mjs';
+import {dailyCard} from './dailycard.mjs';
+import {renderPng} from './card.js';
+
+const day=86400000;
+const busy=new Set();
+
+async function onebot(action,body) {
+  const base=(process.env.ONEBOT_API_BASE || 'http://127.0.0.1:3000').replace(/\/+$/,'');
+  const headers={'Content-Type':'application/json'};
+  if (process.env.ONEBOT_TOKEN) headers.Authorization='Bearer '+process.env.ONEBOT_TOKEN;
+  const res=await fetch(base+'/'+action,{method:'POST',headers,body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});
+  if (!res.ok) throw Error('OneBot unavailable');
+  return res.json();
+}
+
+export async function roster(group,call=onebot,lookup=getBinding) {
+  const result=await call('get_group_member_list',{group_id:Number(group),no_cache:true});
+  if (result.retcode!==0 || !Array.isArray(result.data) || !result.data.length) throw Error('No members');
+  const players=new Map();
+  for (const member of result.data) {
+    const b=lookup(String(member.user_id));
+    if (b && /^\d+$/.test(b.id) && b.region==='asia') players.set(String(b.id),b.name);
+  }
+  return players;
+}
+
+export function summarize(players,before,after) {
+  const rows=[];
+  let missing=0, idle=0;
+  for (const [id,name] of players) {
+    const a=before[id], b=after[id];
+    if (!a || !b) { missing++; continue; }
+    try {
+      const {totals,ships}=difference(a,b,false);
+      const ranked=difference(a,b,true);
+      const total=totals[0].map((x,i)=>x+totals[4][i]);
+      if (!total[0]) { idle++; continue; }
+      rows.push({name,total,modes:totals.slice(1),ships:[...ships,...ranked.ships],start:a.time,end:b.time});
+    } catch { missing++; }
+  }
+  rows.sort((a,b)=>b.total[1]-a.total[1] || b.total[0]-a.total[0]);
+  return {rows,missing,idle};
+}
+
+export async function runDaily(capture,meta,options={}) {
+  const groups=new Set((process.env.WWS_DAILY_GROUPS||'').split(/[,\s]+/).filter(s=>/^[1-9]\d{4,11}$/.test(s)));
+  for (const group of groups) {
+    if (busy.has(group)) continue;
+    busy.add(group);
+    try { await processGroup(group,capture,meta,options); }
+    catch { console.warn('[daily] report failed, check group configuration and API'); }
+    finally { busy.delete(group); }
+  }
+}
+
+async function processGroup(group,capture,meta,{clock=Date.now,call=onebot,lookup=getBinding,
+  root=path.join(path.dirname(BIND_FILE),'daily')}={}) {
+  const now=clock(), today=date(now), yesterday=date(now-day);
+  const dir=path.join(root,group);
+  fs.mkdirSync(dir,{recursive:true});
+  const file=key=>path.join(dir,key+'.gz');
+  const load=key=>fs.existsSync(file(key)) ? JSON.parse(gunzipSync(fs.readFileSync(file(key))).toString()) : null;
+  const save=state=>{
+    const dest=file(today);
+    fs.writeFileSync(dest+'.tmp',gzipSync(JSON.stringify(state)));
+    fs.renameSync(dest+'.tmp',dest);
+  };
+  const state=load(today) || {data:{}};
+  const elapsed=day-untilReset(now);
+  if (state.complete && state.delivery) return;
+  const previous=load(yesterday);
+  for (const f of fs.readdirSync(dir)) {
+    if (/^\d{8}\.gz$/.test(f) && f.slice(0,8)<yesterday) fs.unlinkSync(path.join(dir,f));
+  }
+  const players=await roster(group,call,lookup);
+  for (const id of players.keys()) {
+    if (state.data[id]) continue;
+    try {
+      const s=await capture(id,today);
+      if (date(s.time)===today) state.data[id]=s;
+    } catch { /* 15 分钟后补采 */ }
+  }
+  state.complete=[...players.keys()].every(id=>state.data[id]);
+  // 首次部署先建基准。超过上午 8 点不补发过期日报。
+  if (!previous || elapsed>=4*3600000 || !players.size) state.delivery ||= 'baseline';
+  save(state);
+  if (state.delivery || (!state.complete && elapsed<30*60000)) return;
+  const report=summarize(players,previous.data,state.data);
+  const {svg,text}=dailyCard(yesterday,report,meta);
+  let image;
+  try { image=await renderPng(svg); } catch { console.warn('[daily] using text'); }
+  const send=segment=>call('send_group_msg',{group_id:Number(group),message:[segment]});
+  // 先落盘。网络超时可能已经送达，不重发状态未知的消息。
+  state.delivery='pending';
+  save(state);
+  let res=image && await send({type:'image',data:{file:'base64://'+image.toString('base64')}});
+  if (!image || res.status==='failed') res=await send({type:'text',data:{text}});
+  if (res.retcode===0) state.delivery='sent';
+  else if (res.status==='failed') state.delivery=null;
+  save(state);
+  console.log('[daily]',yesterday,state.delivery || 'rejected');
+}
