@@ -48,7 +48,8 @@ const glyphs = {
   daily:'M17 25H79V79H17Z M17 41H79 M32 16V32 M64 16V32 M35 59L45 68L62 50',
   weekly:'M16 17V78H82 M24 61L42 43L56 52L80 24 M64 24H80V40',
 };
-function logo(kind,size=116,top=38) {
+function logo(kind) {
+  const size=108, top=32;
   if (!glyphs[kind]) throw Error('Unknown card icon');
   return `<g transform="translate(${layout.width-layout.pad-size} ${top}) scale(${size/120})">
     <rect x="2" y="2" width="116" height="116" rx="32" fill="#13263d" stroke="#31516d" stroke-width="2"/>

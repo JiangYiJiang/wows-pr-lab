@@ -17,7 +17,8 @@ test('九档指标共用配色，静态估值显示单船和占比，最高档�
     {name:'Test & A',dv:75,kind:'gold'},{name:'Test B',dv:25,kind:'credit'}]});
   assert.match(port,/75\.0%/);
   assert.match(port,/Test &amp; A/);
-  assert.match(port,/扫码授权/);
+  assert.doesNotMatch(port,/扫码授权|qrInk|qrRail|port\/login/);
+  assert.match(port,/估值占比/);
   assert.doesNotMatch(port,/NaN|Infinity|资产圆/);
 });
 import { parseWeights } from '../app/weights.js';

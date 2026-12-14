@@ -22,7 +22,7 @@ function helpCardSvg(commands, guide) {
   text(450, 156, guide ? 'wws help info' : rows.get('help').example, 44, C.cyan, 700);
   text(54, 222, guide ? '每次发送一条指令，用空格分隔各项参数。' : '把「昵称」换成游戏昵称，绑定后用 me 代表自己。', 32, C.dim);
 
-  body.push(ui.logo('help',132,54));
+  body.push(ui.logo('help'));
   let y = 284;
   if (guide) {
     for (const [index,[title,items]] of guide.entries()) {

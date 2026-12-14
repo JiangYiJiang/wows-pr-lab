@@ -186,7 +186,7 @@ function pkCardSvg(pk, opt = {}) {
   const l1 = (pk && pk.l1) || { dims: [] };
   const l2 = (pk && pk.l2) || {};
   const hidden = { a: !!a.hidden, b: !!b.hidden };
-  const PK_NAME = Math.min(nameSizeOf(a.name), nameSizeOf(b.name));
+  const PK_NAME = Math.min(nameSizeOf(a.name), nameSizeOf(b.name), Math.floor(410/Math.max(1,(b.name||"").length)));
   const body = [];
 
   const qAt = opt.queriedAt ? new Date(opt.queriedAt) : new Date();
@@ -201,7 +201,7 @@ function pkCardSvg(pk, opt = {}) {
   body.push(`<rect x="0" y="0" width="${W}" height="100%" fill="url(#pkg)"/>`);
   body.push(`<rect x="0" y="0" width="${W}" height="6" fill="url(#uiRail)"/>`);
 
-  body.push(ui.logo('compare',54,15));
+  body.push(ui.logo('compare'));
   // ── 查询时间 ──────────────────────────────────────────────
   body.push(`<text x="${PAD}" y="50" fill="${C.dim2}" font-size="${F.time}" letter-spacing="0.6">查询时间 ${qTxt}</text>`);
   if (pk.metaWarning) body.push(`<text x="320" y="50" fill="${C.gold}" font-size="18" font-weight="700">${esc(pk.metaWarning)}</text>`);
@@ -210,9 +210,9 @@ function pkCardSvg(pk, opt = {}) {
   const nameA = esc(cut(a.name || '玩家 A', 20));
   const nameB = esc(cut(b.name || '玩家 B', 20));
   body.push(`<text x="${PAD}" y="112" fill="${C.text}" font-size="${PK_NAME}" font-weight="700">${nameA}</text>`);
-  body.push(`<text x="${W - PAD}" y="112" fill="${C.text}" font-size="34" font-weight="800" text-anchor="end">${nameB}</text>`);
+  body.push(`<text x="1092" y="112" fill="${C.text}" font-size="${PK_NAME}" font-weight="700" text-anchor="end">${nameB}</text>`);
   body.push(`<text x="${PAD}" y="138" fill="${HC.a}" font-size="${F.meta}" letter-spacing="0.8">ASIA — ${esc(String(a.id || '—'))}${hidden.a ? ' · 隐藏战绩' : ''}</text>`);
-  body.push(`<text x="${W - PAD}" y="138" fill="${HC.b}" font-size="12.5" letter-spacing="0.8" text-anchor="end">ASIA — ${esc(String(b.id || '—'))}${hidden.b ? ' · 隐藏战绩' : ''}</text>`);
+  body.push(`<text x="1092" y="138" fill="${HC.b}" font-size="12.5" letter-spacing="0.8" text-anchor="end">ASIA — ${esc(String(b.id || '—'))}${hidden.b ? ' · 隐藏战绩' : ''}</text>`);
 
   // VS 圆章
   const vx = W / 2;

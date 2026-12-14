@@ -108,7 +108,7 @@ function valPkCardSvg(a, b, opt = {}) {
 
   const body = [];
   const defs = [ui.defs];
-  body.push(ui.logo('assets',54,15));
+  body.push(ui.logo('assets'));
 
   body.push(`<rect x="0" y="0" width="${W}" height="6" fill="url(#uiRail)"/>`);
 
@@ -117,11 +117,11 @@ function valPkCardSvg(a, b, opt = {}) {
   body.push(`<text x="${PAD}" y="50" fill="${C.dim}" font-size="${F.time}" letter-spacing="0.6">查询时间 ${fmtDate(opt.queriedAt)}</text>`);
 
   /* 双方名字 */
-  const pkName = Math.min(nameSizeOf(nameA), nameSizeOf(nameB));
+  const pkName = Math.min(nameSizeOf(nameA), nameSizeOf(nameB), Math.floor(410/nameB.length));
   body.push(`<text x="${PAD}" y="112" fill="${C.text}" font-size="${pkName}" font-weight="700">${esc(nameA)}</text>`);
   body.push(`<text x="${PAD}" y="138" fill="${HC.a}" font-size="${F.meta}" letter-spacing="0.8">ASIA — ${esc(String(pa.id || '—'))}</text>`);
-  body.push(`<text x="${W - PAD}" y="112" fill="${C.text}" font-size="${pkName}" font-weight="700" text-anchor="end">${esc(nameB)}</text>`);
-  body.push(`<text x="${W - PAD}" y="138" fill="${HC.b}" font-size="${F.meta}" letter-spacing="0.8" text-anchor="end">ASIA — ${esc(String(pb.id || '—'))}</text>`);
+  body.push(`<text x="1092" y="112" fill="${C.text}" font-size="${pkName}" font-weight="700" text-anchor="end">${esc(nameB)}</text>`);
+  body.push(`<text x="1092" y="138" fill="${HC.b}" font-size="${F.meta}" letter-spacing="0.8" text-anchor="end">ASIA — ${esc(String(pb.id || '—'))}</text>`);
 
   /* 中间 VS 章 */
   const vx = W / 2;

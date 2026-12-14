@@ -46,7 +46,7 @@ const labels=['战绩','港口','战绩对比','估值对比','近期','日报',
 const legend=['红','橙','黄','绿','深绿','蓝','紫','深紫','炫彩'];
 const sheet=`<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="460">
 <defs>${ui.defs}</defs><rect width="100%" height="100%" fill="${ui.C.bg2}"/>
-${icons.map((icon,i)=>`<g transform="translate(${-1084+i*154} 0)">${ui.logo(icon,108,50)}</g>
+${icons.map((icon,i)=>`<g transform="translate(${-1084+i*154} 18)">${ui.logo(icon)}</g>
 <text x="${94+i*154}" y="211" font-size="26" text-anchor="middle" fill="${ui.C.text}">${labels[i]}</text>`).join('')}
 ${ui.palette.map((color,i)=>`<rect x="${40+134*i}" y="286" width="124" height="52" rx="12" fill="${color}"/>
 <text x="${102+134*i}" y="392" font-size="28" text-anchor="middle" fill="${color}">${legend[i]}</text>`).join('')}</svg>`;

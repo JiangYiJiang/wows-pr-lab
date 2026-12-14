@@ -18,7 +18,7 @@ export function dailyCard(key,{rows,missing,trend}) {
   const title=(y,s)=>{rect(52,y-30,7,34,C.cyan,3);text(80,y,s,36,C.text,'start',700);};
   rect(0,0,1280,204,'url(#sky)',0);
   rect(0,0,1280,6,'url(#uiRail)',0);
-  body.push(ui.logo(trend?'weekly':'daily',130,36));
+  body.push(ui.logo(trend?'weekly':'daily'));
   text(54,59,'WOWS    /    ASIA      +      '+date,26,C.cyan,'start',700);
   text(48,147,heading,72,C.text,'start',700);
   const rated=rows.filter(p=>Number.isFinite(p.pr));

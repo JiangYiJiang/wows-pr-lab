@@ -2,7 +2,6 @@
 const {C,esc,cut,num}=require('./card');
 const {layout,type,frame}=require('./cardui');
 const {CHARTS}=require('./portchart');
-const {qrSvg,qrDefs}=require('./qrcode');
 
 function valuationCardSvg(d,opt={}) {
   const {pad,gap,width,radius}=layout;
@@ -69,22 +68,23 @@ function valuationCardSvg(d,opt={}) {
     }
     y+=h+gap;
   }
-  const bottom=Math.max(360,102+ships.slice(0,5).length*60);
+  const bottom=102+Math.max(1,Math.min(5,ships.length))*60;
   rect(pad,y,inner,bottom,C.card);
   text(76,y+56,'高价值舰船',type.section,C.text,false,true);
-  text(864,y+54,'达布隆',type.note,C.dim,true);
+  text(726,y+54,'舰种',type.note,C.dim,true);
+  text(988,y+54,'折合达布隆',type.note,C.dim,true);
+  text(1204,y+54,'估值占比',type.note,C.dim,true);
+  if (!ships.length) text(76,y+116,'暂无计价舰船',26,C.dim);
   ships.slice(0,5).forEach((ship,i)=>{
     const yy=y+116+i*60;
     text(76,yy,'0'+(i+1),26,C.cyan);
     text(144,yy,cut(ship.name||String(ship.sid),16),28,C.text,false,true);
-    text(642,yy,ship.typeCn||'—',24,C.dim,true);
-    text(864,yy,amt(ship.dv),30,C.gold,true,true);
+    text(726,yy,ship.typeCn||'—',24,C.dim,true);
+    text(988,yy,amt(ship.dv),30,C.gold,true,true);
+    text(1204,yy,total?(100*ship.dv/total).toFixed(2)+'%':'—',28,C.cyan,true,true);
   });
-  const qr=qrSvg('https://pr.wows-tool.top/api/port/login?to='+encodeURIComponent('/valuation?q='+encodeURIComponent(name)),{x:946,y:y+40,size:236});
-  body.push(qr.svg);
-  text(1172,y+322,'扫码授权 WG 账号',25,C.dim,true);
   y+=bottom;
   text(pad,y+52,'1 达布隆 = 1 钢铁 = 2 研发点 = 10 煤炭 = 1,500 银币',24,C.dim);
-  return frame('port',y+90,body.join(''),qrDefs());
+  return frame('port',y+90,body.join(''));
 }
 module.exports={valuationCardSvg};

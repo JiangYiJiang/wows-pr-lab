@@ -100,7 +100,7 @@ function report(name, rank, start, end, meta) {
   }).join('');
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="${h}">
     <defs>${ui.defs}</defs><rect width="100%" height="100%" fill="${C.bg2}"/><rect width="100%" height="6" fill="url(#uiRail)"/>
-    ${ui.logo('recent',102,26)}<text x="48" y="75" font-size="${title.length>26?34:44}" font-weight="700" fill="${C.text}">${esc(title)}</text>
+    ${ui.logo('recent')}<text x="48" y="75" font-size="${title.length>26?34:44}" font-weight="700" fill="${C.text}">${esc(title)}</text>
     <text x="50" y="126" font-size="29" fill="${C.dim}">${range}</text>${body}
     <text x="50" y="${h-43}" font-size="27" fill="${C.dim}">${note}</text></svg>`;
   return { text, svg };
