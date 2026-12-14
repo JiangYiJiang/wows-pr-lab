@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseWws } from '../app/wws.mjs';
+import { parseWws, helpWws, commands } from '../app/wws.mjs';
 
 test('recent 仅接受英文指令和指定的参数顺序', () => {
+  assert.deepEqual(parseWws('wws recent keep on'),{cmd:'keep',rest:'on'});
+  assert.doesNotMatch(helpWws()+JSON.stringify(commands),/keep/);
   for (const [text, rest] of [
     ['recent on','on'], ['recent off','off'], ['recent','me pvp 1'],
     ['me recent','me pvp 1'], ['me pvp recent 7','me pvp 7'],
@@ -59,4 +61,29 @@ test('近期记录开关、跨日差值、排位、PNG 和异常保护', async t
   assert.throws(()=>difference(snapshot([ship(2)],1),snapshot([ship(1)],2),false));
   await query({action:'off'});
   assert.match((await query({})).text,/尚未开启/);
+  const old = process.env.RECENT_KEEP_QQS;
+  t.after(()=>{ if(old===undefined) delete process.env.RECENT_KEEP_QQS; else process.env.RECENT_KEEP_QQS=old; });
+  process.env.RECENT_KEEP_QQS='11,2';
+  const result = await handleOneBot({post_type:'message',message_type:'private',user_id:1,raw_message:'wws recent keep on'}, {}, {});
+  assert.equal(result.skipped,'not-for-me');
+  await assert.rejects(query({action:'keep-on'}));
+  process.env.RECENT_KEEP_QQS='1,2';
+  assert.match((await query({action:'keep-on'})).text,/长期保留已开启/);
+  await query({action:'off'});
+  now+=1000*86400000;
+  const restarted = createRecent(api,{},()=>now);
+  await restarted.tick();
+  const first = path.join(dir,'recent','12345','20261202.json.gz');
+  assert.ok(fs.existsSync(first));
+  await query({action:'on'});
+  assert.ok(fs.existsSync(first));
+  await assert.rejects(query({userId:'3',period:'1001'}),/360/);
+  assert.match((await query({period:'1001'})).text,/总体  6/);
+  assert.doesNotThrow(()=>windowFor('360',now));
+  assert.throws(()=>windowFor('361',now));
+  await query({action:'keep-off'});
+  await query({action:'off'});
+  now+=86400000;
+  await restarted.tick();
+  assert.ok(!fs.existsSync(first));
 });

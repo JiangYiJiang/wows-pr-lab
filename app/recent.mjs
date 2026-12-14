@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { gzipSync, gunzipSync } from 'node:zlib';
-import { BIND_FILE, trackedPlayers, toggleRecent } from './bind.mjs';
+import { BIND_FILE, trackedPlayers, toggleRecent, canKeep, getBinding } from './bind.mjs';
 import { C, esc, renderPng } from './card.js';
 
 const day = 86400000;
@@ -47,16 +47,17 @@ export function difference(start, end, rank) {
   return { totals, ships: ships.sort((a,b) => b[1][0]-a[1][0]) };
 }
 
-export function windowFor(period, now) {
+const retention = 360;
+export function windowFor(period, now, extended=false) {
   if (/^\d+$/.test(period)) {
-    if (+period < 1 || +period > 400) throw Error('天数范围为 1～400。');
+    if (+period < 1 || (!extended && +period > retention)) throw Error('天数范围为 1～360。');
     return [date(now - Number(period)*day), null];
   }
   const [a,b] = period.split('-');
   const parse = s => Date.parse(s.slice(0,4)+'-'+s.slice(4,6)+'-'+s.slice(6)+'T00:00:00+08:00');
   const x = parse(a), y = parse(b);
-  if (!Number.isFinite(x+y) || date(x)!==a || date(y)!==b || x>y || b>date(now) || a<date(now-400*day))
-    throw Error('请使用最近 400 天内的有效日期，例如 20261201-20261207。');
+  if (!Number.isFinite(x+y) || date(x)!==a || date(y)!==b || x>y || b>date(now) || (!extended && a<date(now-retention*day)))
+    throw Error(extended ? '请检查日期区间。' : '请使用最近 360 天内的有效日期。');
   return [a, b === date(now) ? null : date(y+day)];
 }
 
@@ -104,6 +105,16 @@ export function createRecent(api, meta, clock = Date.now, root = path.join(path.
     try { return await job; } finally { pending.delete(id); }
   }
   function file(id,d) { return path.join(root,id,d+'.json.gz'); }
+  const marker = (id,qq) => path.join(root,id,'keep-'+qq);
+  const kept = id => fs.existsSync(path.join(root,id)) &&
+    fs.readdirSync(path.join(root,id)).some(f => /^keep-\d+$/.test(f));
+  function prune(id,now) {
+    if (kept(id)) return;
+    const cutoff = date(now-retention*day);
+    for (const f of fs.readdirSync(path.join(root,id))) {
+      if (/^\d{8}\.json\.gz$/.test(f) && f.slice(0,8)<cutoff) fs.unlinkSync(path.join(root,id,f));
+    }
+  }
   function read(id,d) { return JSON.parse(gunzipSync(fs.readFileSync(file(id,d))).toString()); }
   function save(id,s,reset=false) {
     const dest = file(id,date(s.time));
@@ -116,25 +127,42 @@ export function createRecent(api, meta, clock = Date.now, root = path.join(path.
     }
     fs.writeFileSync(dest+'.tmp',gzipSync(JSON.stringify(s)));
     fs.renameSync(dest+'.tmp',dest);
-    for (const f of fs.readdirSync(dir)) {
-      if (/^\d{8}\.json\.gz$/.test(f) && f.slice(0,8)<date(s.time-(reset ? 0 : 400)*day)) fs.unlinkSync(path.join(dir,f));
-    }
+    if (reset) {
+      for (const f of fs.readdirSync(dir)) {
+        if (/^\d{8}\.json\.gz$/.test(f) && f.slice(0,8)<date(s.time)) fs.unlinkSync(path.join(dir,f));
+      }
+    } else prune(id,s.time);
   }
   async function query({ player,userId,mode,period,action }) {
     const id = String(player.id);
     if (!/^\d+$/.test(id)) throw Error('账号 ID 无效');
+    if (action?.startsWith('keep-')) {
+      if (!canKeep(userId) || getBinding(userId)!==player) throw Error('操作不可用');
+      const flag = marker(id,userId);
+      if (action==='keep-on') {
+        const s = await capture(id);
+        if (getBinding(userId)!==player) throw Error('绑定已变化，请重试');
+        save(id,s);
+        if (!toggleRecent(userId,player,true)) throw Error('开启记录失败');
+        fs.writeFileSync(flag,'1');
+      } else if (action==='keep-off') {
+        fs.rmSync(flag,{force:true});
+      }
+      return {text:player.name+' · 长期保留'+(kept(id)?'已开启':'已关闭，按 360 天滚动清理')+' · 采集'+(active(id)?'中':'已暂停')};
+    }
     if (action === 'off') {
       if (!toggleRecent(userId,player,false)) throw Error('关闭记录失败');
       return { text:'已关闭当前绑定的近期记录。' };
     }
     if (action === 'on') {
       const s = await capture(id);
-      save(id,s,!active(id));
+      save(id,s,!active(id) && !kept(id));
       if (!toggleRecent(userId,player,true)) throw Error('开启记录失败');
       return { text:player.name+' 已开启近期记录。发送 wws me recent 或 wws me recent 7 查询，首次记录前的战绩无法追溯。' };
     }
     if (!active(id)) return { text:'该账号尚未开启近期记录。绑定后发送 wws recent on。' };
-    const [from,to] = windowFor(period,clock());
+    const extended = canKeep(userId) && String(getBinding(userId)?.id)===id && fs.existsSync(marker(id,userId));
+    const [from,to] = windowFor(period,clock(),extended);
     const end = to ? (fs.existsSync(file(id,to)) && read(id,to)) : await capture(id);
     if (!end) return { text:'缺少结束日期次日的快照，无法准确统计。' };
     if (!active(id)) return { text:'记录已关闭。' };
@@ -149,10 +177,18 @@ export function createRecent(api, meta, clock = Date.now, root = path.join(path.
     return { text };
   }
   let busy = false;
+  let swept;
   async function tick() {
     if (busy) return;
     busy = true;
     try {
+      const now = clock();
+      if (swept !== date(now) && fs.existsSync(root)) {
+        for (const dir of fs.readdirSync(root,{withFileTypes:true})) {
+          if (dir.isDirectory() && /^\d+$/.test(dir.name)) prune(dir.name,now);
+        }
+        swept = date(now);
+      }
       for (const id of new Set(trackedPlayers().map(p=>String(p.id)))) {
         if (!/^\d+$/.test(id) || fs.existsSync(file(id,date(clock())))) continue;
         try {

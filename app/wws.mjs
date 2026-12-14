@@ -30,12 +30,14 @@ export function parseWws(text) {
   if (prefix.toLowerCase() !== 'wws') return null;
   if (!args.length) return { cmd: 'help', rest: '' };
   let key = args.shift().toLowerCase();
+  if (key === 'recent' && /^keep (on|off|status)$/i.test(args.join(' ')))
+    return { cmd:'keep', rest:args[1].toLowerCase() };
   if (key === 'recent' && args.length === 1 && /^(on|off)$/i.test(args[0]))
     return { cmd: 'recent', rest: args[0].toLowerCase() };
   if (key === 'recent' || key === 'me' || (key === 'asia' && args.length > 1)) {
     const target = key === 'asia' ? args.shift() : 'me';
     const tail = (key === 'recent' ? ['recent', ...args] : args).join(' ');
-    const match = /^(?:(pvp|rank) )?recent(?: ([1-9]\d{0,2}|\d{8}-\d{8}))?$/i.exec(tail);
+    const match = /^(?:(pvp|rank) )?recent(?: ([1-9]\d{0,5}|\d{8}-\d{8}))?$/i.exec(tail);
     if (match && /^\w+$/.test(target))
       return { cmd: 'recent', rest: [target, match[1]?.toLowerCase() || 'pvp', match[2] || '1'].join(' ') };
     if (key === 'asia') return null;

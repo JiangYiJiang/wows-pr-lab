@@ -81,6 +81,10 @@ export function bindingCount() {
 
 export const BIND_FILE = FILE;
 
+export function canKeep(userId) {
+  return /^\d+$/.test(userId) && (process.env.RECENT_KEEP_QQS || '').split(/[,，\s]+/).includes(String(userId));
+}
+
 export function trackedPlayers() {
   return Object.values(load()).filter(b => b?.recent);
 }

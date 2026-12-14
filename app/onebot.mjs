@@ -14,7 +14,7 @@
 
 import { valuationPkText, playerText, valuationText, pkText, errorText } from '../worker/qq/format.js';
 import { commands, parseWws, helpWws } from './wws.mjs';
-import { regionName, getBinding, setBinding, delBinding } from './bind.mjs';
+import { regionName, getBinding, setBinding, delBinding, canKeep } from './bind.mjs';
 
 const MAX_LEN = 1200;
 const DEFAULT_API = 'http://127.0.0.1:3000';
@@ -152,6 +152,7 @@ export async function handleOneBot(event, env, deps, sender = {}) {
 
   // 绑定要的是「发消息的人」，不是群号；sender 没传就从事件里取
   const userId = String(sender.userId || event.user_id || (event.sender && event.sender.user_id) || '');
+  if (command.cmd === 'keep' && !canKeep(userId)) return { skipped: 'not-for-me' };
 
   const ck = String(target);
   const origin = String(env.ONEBOT_SITE_ORIGIN || env.QQ_SITE_ORIGIN || '').replace(/\/+$/, '');
@@ -212,6 +213,11 @@ async function withCard(payload, text, deps, origin) {
 }
 
 async function run({ cmd, rest }, deps, origin, ctx) {
+  if (cmd === 'keep') {
+    const player = getBinding(ctx.userId);
+    if (!player) return { text:'请先发送 wws bind asia 游戏ID' };
+    return deps.recent({player,userId:ctx.userId,action:'keep-'+rest});
+  }
   if (cmd === 'recent') {
     const [target, mode, period] = rest.split(' ');
     const mine = getBinding(ctx.userId);
