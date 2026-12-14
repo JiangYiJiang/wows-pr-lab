@@ -7,7 +7,9 @@ import { C, esc, renderPng } from './card.js';
 const day = 86400000;
 const local = t => new Date(t + 8 * 3600000).toISOString();
 const stamp = t => local(t).slice(0,16).replace('T',' ');
-const date = t => local(t).slice(0,10).replaceAll('-','');
+// 快照键按北京时间 04:00 换日，卡片仍显示实际北京时间。
+const date = t => local(t - 4 * 3600000).slice(0,10).replaceAll('-','');
+export const untilReset = now => day - ((now + 4 * 3600000) % day);
 const modes = ['pvp','pvp_solo','pvp_div2','pvp_div3','rank_solo'];
 const fields = ['battles','wins','damage_dealt','frags','xp','survived_battles'];
 const invalid = 'WG 战绩暂不完整或发生回退，请稍后重试。';
@@ -51,12 +53,12 @@ const retention = 360;
 export function windowFor(period, now, extended=false) {
   if (/^\d+$/.test(period)) {
     if (+period < 1 || (!extended && +period > retention)) throw Error('天数范围为 1～360。');
-    return [date(now - Number(period)*day), null];
+    return [date(now - (Number(period)-1)*day), null];
   }
   const [a,b] = period.split('-');
-  const parse = s => Date.parse(s.slice(0,4)+'-'+s.slice(4,6)+'-'+s.slice(6)+'T00:00:00+08:00');
+  const parse = s => Date.parse(s.slice(0,4)+'-'+s.slice(4,6)+'-'+s.slice(6)+'T04:00:00+08:00');
   const x = parse(a), y = parse(b);
-  if (!Number.isFinite(x+y) || date(x)!==a || date(y)!==b || x>y || b>date(now) || (!extended && a<date(now-retention*day)))
+  if (!Number.isFinite(x+y) || date(x)!==a || date(y)!==b || x>y || b>date(now) || (!extended && a<date(now-(retention-1)*day)))
     throw Error(extended ? '请检查日期区间。' : '请使用最近 360 天内的有效日期。');
   return [a, b === date(now) ? null : date(y+day)];
 }
@@ -110,7 +112,7 @@ export function createRecent(api, meta, clock = Date.now, root = path.join(path.
     fs.readdirSync(path.join(root,id)).some(f => /^keep-\d+$/.test(f));
   function prune(id,now) {
     if (kept(id)) return;
-    const cutoff = date(now-retention*day);
+    const cutoff = date(now-(retention-1)*day);
     for (const f of fs.readdirSync(path.join(root,id))) {
       if (/^\d{8}\.json\.gz$/.test(f) && f.slice(0,8)<cutoff) fs.unlinkSync(path.join(root,id,f));
     }

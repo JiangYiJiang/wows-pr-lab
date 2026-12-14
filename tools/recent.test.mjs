@@ -43,7 +43,7 @@ test('近期记录开关、跨日差值、排位、PNG 和异常保护', async t
   const { setBinding } = await import('../app/bind.mjs');
   const { createRecent,windowFor,snapshot,difference } = await import('../app/recent.mjs');
   const player = setBinding('1',{id:12345,name:'Alpha'});
-  let now = Date.parse('2026-12-01T16:01:00Z');
+  let now = Date.parse('2026-12-02T04:00:00+08:00');
   const stats = n => ({battles:n,wins:n,frags:n,xp:100*n,damage_dealt:500*n,survived_battles:n});
   const ship = n => ({ship_id:1,pvp:stats(n*3),pvp_solo:stats(n),pvp_div2:stats(n),pvp_div3:stats(n),rank_solo:stats(n)});
   let n=1;
@@ -55,10 +55,12 @@ test('近期记录开关、跨日差值、排位、PNG 和异常保护', async t
   now+=60000;
   assert.match((await query({})).text,/没有新增/);
   n=2;
-  now+=86400000;
+  now+=86400000-60000;
   await service.tick();
   n=3;
   now+=60000;
+  assert.match((await query({period:'1'})).text,/总体  3/);
+  assert.match((await query({period:'2'})).text,/总体  6/);
   const r=await query({});
   assert.match(r.text,/总体  6  100.00%/);
   assert.match(r.text,/三排  2/);
@@ -111,7 +113,8 @@ test('近期记录开关、跨日差值、排位、PNG 和异常保护', async t
   await query({action:'on'});
   assert.ok(fs.existsSync(first));
   await assert.rejects(query({userId:'3',period:'1001'}),/360/);
-  assert.match((await query({period:'1001'})).text,/总体  6/);
+  assert.match((await query({period:'1001'})).text,/总体  3/);
+  assert.match((await query({period:'1002'})).text,/总体  6/);
   assert.doesNotThrow(()=>windowFor('360',now));
   assert.throws(()=>windowFor('361',now));
   await query({action:'keep-off'});
@@ -119,4 +122,22 @@ test('近期记录开关、跨日差值、排位、PNG 和异常保护', async t
   now+=86400000;
   await restarted.tick();
   assert.ok(!fs.existsSync(first));
+});
+
+test('北京时间 04:00 切换游戏日，跨年与日期范围一致', async () => {
+  const {windowFor,untilReset}=await import('../app/recent.mjs');
+  const at=time=>Date.parse('2027-01-01T'+time+'+08:00');
+  for (const time of ['01:00:00','03:59:59']) {
+    assert.deepEqual(windowFor('1',at(time)),['20261231',null]);
+    assert.deepEqual(windowFor('2',at(time)),['20261230',null]);
+    assert.deepEqual(windowFor('20261231-20261231',at(time)),['20261231',null]);
+  }
+  for (const time of ['04:00:00','15:00:00']) {
+    assert.deepEqual(windowFor('1',at(time)),['20270101',null]);
+    assert.deepEqual(windowFor('2',at(time)),['20261231',null]);
+    assert.deepEqual(windowFor('20261231-20261231',at(time)),['20261231','20270101']);
+  }
+  assert.equal(untilReset(at('03:59:59')),1000);
+  assert.equal(untilReset(at('04:00:00')),86400000);
+  assert.deepEqual(parseWws('wws me recent'),parseWws('wws me recent 1'));
 });

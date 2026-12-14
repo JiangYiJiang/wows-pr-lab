@@ -1294,6 +1294,13 @@ if (require.main === module) server.listen(PORT, HOST, () => {
     const collect = () => loadRecent().then(r => r.tick()).catch(() => console.warn('[recent] collection failed'));
     collect();
     setInterval(collect, 15 * 60 * 1000).unref();
+    // 独立对齐北京时间 04:00，保留上面的漏采重试。
+    import('./recent.mjs').then(({ untilReset }) => {
+      function schedule() {
+        setTimeout(() => { collect(); schedule(); }, untilReset(Date.now())).unref();
+      }
+      schedule();
+    });
   }
   console.log(`PR site running at http://${HOST}:${PORT}`);
   console.log(`calibration sample: ${calibration.sampleSize} accounts`);
