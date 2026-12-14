@@ -80,3 +80,16 @@ export function bindingCount() {
 }
 
 export const BIND_FILE = FILE;
+
+export function trackedPlayers() {
+  return Object.values(load()).filter(b => b?.recent);
+}
+
+export function toggleRecent(userId, binding, enabled) {
+  if (getBinding(userId) !== binding) return false;
+  const previous = binding.recent;
+  binding.recent = enabled;
+  if (save()) return true;
+  binding.recent = previous;
+  return false;
+}

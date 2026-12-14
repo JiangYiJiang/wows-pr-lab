@@ -411,8 +411,7 @@ async function fetchRaw(id) {
     throw err;
   }
   const info = (infoMap && infoMap[id]) || null;
-  // 注意：WG 的 ships/stats 只返回 pvp 汇总，没有 pvp_solo/div2/div3 拆分
-  // （account/info 也只给 battles/distance/pvp），所以卡片不做「战斗类型」分表。
+  // 总表只请求默认 pvp，近期战绩另用 extra 拉取组队明细。
   const rows = (((st && st[id]) || [])).map((s) => {
     const p = s.pvp || {};
     return {
@@ -780,6 +779,10 @@ async function queryValuation(q, ip, tok, shareOn) {
 /* ---------- QQ 机器人 webhook：与 Cloudflare Worker 共用 worker/qq/handler.js ---------- */
 let qqHandlerPromise = null;
 let oneBotPromise = null;
+let recentService;
+function loadRecent() {
+  return recentService ??= import('./recent.mjs').then(m => m.createRecent(api, shipMeta));
+}
 function loadQQHandler() {
   if (!qqHandlerPromise) {
     const { pathToFileURL } = require('url');
@@ -1062,6 +1065,7 @@ const server = http.createServer(async (req, res) => {
         queryPk: (qa, qb, weights) => queryPk(qa, qb, weights, null),
         queryValuation: (q) => queryValuation(q, null),
         renderHelp,
+        recent: async args => (await loadRecent()).query(args),
         renderCard: (payload, origin) => renderPlayerCardPng(payload, origin || url.origin),
         renderPk: (payload) => renderPkCardPng(payload),
         renderVal: (payload) => renderValCardPng(payload),
@@ -1285,6 +1289,11 @@ const server = http.createServer(async (req, res) => {
 
 module.exports = server;
 if (require.main === module) server.listen(PORT, HOST, () => {
+  if (APP_ID) {
+    const collect = () => loadRecent().then(r => r.tick()).catch(() => console.warn('[recent] collection failed'));
+    collect();
+    setInterval(collect, 15 * 60 * 1000).unref();
+  }
   console.log(`PR site running at http://${HOST}:${PORT}`);
   console.log(`calibration sample: ${calibration.sampleSize} accounts`);
 });

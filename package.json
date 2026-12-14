@@ -5,7 +5,7 @@
     "description": "WoWS PR calculator",
     "main": "app/server.js",
     "scripts": {
-        "test": "node tools/qq-selftest.mjs && node --test tools/regression.test.mjs",
+        "test": "node tools/qq-selftest.mjs && node --test tools/regression.test.mjs tools/recent.test.mjs",
         "start": "node app/server.js",
         "dev": "node app/server.js",
         "deploy": "wrangler deploy",

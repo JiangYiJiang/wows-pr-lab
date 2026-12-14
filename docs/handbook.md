@@ -33,4 +33,4 @@
 
 生产通道为腾讯云 OneBot + QQ 客户端。群聊与私聊统一使用独立的 `wws` 前缀和英文命令，回复保留中文。不要通过 @、标点或昵称兜底触发。
 
-新增功能先比对 Kokomi 同功能的英文命令和参数顺序。账号类使用 `wws me …` 或 `wws asia <ID> …`，例如后续的 `info`、`ship`、`recent`。未实现的命令保持静默。扩展功能保留 `value`、`pk` 和 `vpk`。同步修改 [解析与帮助](../app/wws.mjs)、[使用说明](../README.md) 和 [正反例测试](../tools/regression.test.mjs)。
+新增功能先比对 Kokomi 同功能的英文命令和参数顺序。账号类使用 `wws me …` 或 `wws asia <ID> …`，例如 `recent`。未实现的命令保持静默。扩展功能保留 `value`、`pk` 和 `vpk`。同步修改 [解析与帮助](../app/wws.mjs)、[使用说明](../README.md) 和 [正反例测试](../tools/regression.test.mjs)。

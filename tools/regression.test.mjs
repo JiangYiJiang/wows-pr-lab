@@ -118,7 +118,7 @@ test('群聊和私聊拒绝旧前缀、中文触发、裸 @ 和无效组合', as
   for (const message_type of ['group', 'private']) {
     for (const raw_message of ['?', '？', 'help', 'pr Alpha', '查询', 'wwsbot help', '/wws me',
       '!wws me', 'wws 查询 Alpha', 'wws 我', 'wws 帮助', 'wws pk 我 Beta', 'wws value 自己',
-      'wws me recent', 'wws pr off', 'wws unbind Alpha', '[CQ:at,qq=5] Alpha']) {
+      'wws me recents', 'wws pr off', 'wws unbind Alpha', '[CQ:at,qq=5] Alpha']) {
       const r = await handleOneBot({ ...event, message_type, user_id: 77, self_id: 5, raw_message }, {}, {});
       assert.equal(r.skipped, 'not-for-me', raw_message);
     }

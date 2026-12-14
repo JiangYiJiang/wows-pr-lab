@@ -212,6 +212,15 @@ async function withCard(payload, text, deps, origin) {
 }
 
 async function run({ cmd, rest }, deps, origin, ctx) {
+  if (cmd === 'recent') {
+    const [target, mode, period] = rest.split(' ');
+    const mine = getBinding(ctx.userId);
+    if ((!mode || target === 'me') && !mine) return { text: '请先发送 wws bind asia 游戏ID' };
+    const player = !mode || target === 'me' ? mine : await deps.resolve(target);
+    if (!player || (mode && target !== 'me' && player.name && player.name.toLowerCase() !== target.toLowerCase()))
+      return { text: '没有找到该亚服玩家，请输入完整昵称。' };
+    return deps.recent({ player, userId: ctx.userId, mode, period, action: mode ? null : target });
+  }
   if (cmd === 'help') {
     const text = helpWws(origin);
     try {

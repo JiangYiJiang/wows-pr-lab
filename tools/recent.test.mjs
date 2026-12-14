@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { parseWws } from '../app/wws.mjs';
+
+test('recent 仅接受英文指令和指定的参数顺序', () => {
+  for (const [text, rest] of [
+    ['recent on','on'], ['recent off','off'], ['recent','me pvp 1'],
+    ['me recent','me pvp 1'], ['me pvp recent 7','me pvp 7'],
+    ['asia Alpha rank recent 20261201-20261207','Alpha rank 20261201-20261207']
+  ]) assert.deepEqual(parseWws('wws '+text), {cmd:'recent',rest});
+  for (const text of ['recent on','wws 近期','wws me recent on','wws me recent 0','wws asia Alpha recent -1'])
+    assert.equal(parseWws(text),null);
+});
+
+test('近期记录开关、跨日差值、排位、PNG 和异常保护', async t => {
+  const dir = fs.mkdtempSync(path.resolve('recent-test-'));
+  t.after(() => fs.rmSync(dir,{recursive:true,force:true}));
+  process.env.BIND_FILE = path.join(dir,'bindings.json');
+  const { setBinding } = await import('../app/bind.mjs');
+  const { createRecent,windowFor,snapshot,difference } = await import('../app/recent.mjs');
+  const player = setBinding('1',{id:12345,name:'Alpha'});
+  let now = Date.parse('2026-12-01T16:01:00Z');
+  const stats = n => ({battles:n,wins:n,frags:n,xp:100*n,damage_dealt:500*n,survived_battles:n});
+  const ship = n => ({ship_id:1,pvp:stats(n*3),pvp_solo:stats(n),pvp_div2:stats(n),pvp_div3:stats(n),rank_solo:stats(n)});
+  let n=1;
+  const api = async () => ({12345:[ship(n)]});
+  const service = createRecent(api,{1:{zh:'大和'}},()=>now);
+  const query = params => service.query({player,userId:'1',mode:'pvp',period:'7',...params});
+  assert.match((await query({})).text,/尚未开启/);
+  await query({action:'on'});
+  now+=60000;
+  assert.match((await query({})).text,/没有新增/);
+  n=2;
+  now+=86400000;
+  await service.tick();
+  n=3;
+  now+=60000;
+  const r=await query({});
+  assert.match(r.text,/总体  6  100.00%/);
+  assert.match(r.text,/三排  2/);
+  assert.match(r.text,/大和  6/);
+  assert.equal(r.image.toString('ascii',1,4),'PNG');
+  assert.match((await query({mode:'rank'})).text,/排位  2/);
+  const { handleOneBot } = await import('../app/onebot.mjs');
+  const sent = Promise.withResolvers();
+  t.mock.method(globalThis,'fetch',async (_,options) => {
+    sent.resolve(JSON.parse(options.body).message[0]);
+    return Response.json({retcode:0});
+  });
+  await handleOneBot({post_type:'message',message_type:'private',user_id:1,raw_message:'wws me recent 7'},
+    {},{recent:service.query});
+  assert.equal((await sent.promise).type,'image');
+  assert.match((await query({period:'20261202-20261202'})).text,/总体  3/);
+  assert.throws(()=>windowFor('401',now));
+  assert.throws(()=>windowFor('20260230-20260301',now));
+  assert.throws(()=>snapshot([{...ship(1),pvp:null}],now));
+  assert.throws(()=>difference(snapshot([ship(2)],1),snapshot([ship(1)],2),false));
+  await query({action:'off'});
+  assert.match((await query({})).text,/尚未开启/);
+});

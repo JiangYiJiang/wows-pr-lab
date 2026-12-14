@@ -6,12 +6,16 @@ export const commands = [
   ['unbind', 'unbind', '解除绑定'],
   ['me', 'me', '查询自己的战绩', 'my'],
   ['player', 'asia <ID>', '查询玩家战绩', 'pr', 'rating', 'ps'],
+  ['recent', 'recent on', '开启近期记录，off 关闭'],
+  ['history', 'me recent 7', '近 7 天，省略天数查 1 天'],
+  ['rankHistory', 'me rank recent 7', '近期排位'],
   ['valuation', 'value <A>', '港口估值', 'valuation', 'zd'],
   ['pk', 'pk <A> <B>', '战绩对比', 'vs', 'compare'],
   ['vpk', 'vpk <A> <B>', '估值对比'],
 ];
 const names = new Map();
 for (const [cmd, syntax, , ...aliases] of commands) {
+  if (['recent','history','rankHistory'].includes(cmd)) continue;
   names.set(cmd === 'binding' ? syntax : syntax.split(' ')[0], cmd);
   for (const alias of aliases) names.set(alias, cmd);
 }
@@ -26,6 +30,16 @@ export function parseWws(text) {
   if (prefix.toLowerCase() !== 'wws') return null;
   if (!args.length) return { cmd: 'help', rest: '' };
   let key = args.shift().toLowerCase();
+  if (key === 'recent' && args.length === 1 && /^(on|off)$/i.test(args[0]))
+    return { cmd: 'recent', rest: args[0].toLowerCase() };
+  if (key === 'recent' || key === 'me' || (key === 'asia' && args.length > 1)) {
+    const target = key === 'asia' ? args.shift() : 'me';
+    const tail = (key === 'recent' ? ['recent', ...args] : args).join(' ');
+    const match = /^(?:(pvp|rank) )?recent(?: ([1-9]\d{0,2}|\d{8}-\d{8}))?$/i.exec(tail);
+    if (match && /^\w+$/.test(target))
+      return { cmd: 'recent', rest: [target, match[1]?.toLowerCase() || 'pvp', match[2] || '1'].join(' ') };
+    if (key === 'asia') return null;
+  }
   if (key === 'me' && args[0]?.toLowerCase() === 'bind') {
     key = 'me bind';
     args.shift();
