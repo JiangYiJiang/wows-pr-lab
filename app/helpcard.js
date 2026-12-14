@@ -10,7 +10,7 @@ function helpCardSvg(commands, guide) {
     ['双人对比', C.gold, ['pk', 'vpk']],
   ];
   const rows = new Map(commands.map(([id, syntax, label]) => [id, {
-    example: 'wws ' + syntax.replace('<ID>', 'Maoyu').replace('<A>', 'me').replace('<B>', 'Maoyu'),
+    example: 'wws ' + syntax.replace('<ID>', '昵称').replace('<A>', 'me').replace('<B>', '昵称'),
     label,
   }]));
   const body = [];
@@ -19,7 +19,7 @@ function helpCardSvg(commands, guide) {
   text(54, 76, 'WOWS   /   ASIA', 26, C.cyan, 700);
   text(50, 160, guide ? '使用指南' : '机器人指令', F.hero + 20, C.text, 700);
   text(450, 156, guide ? 'wws help info' : rows.get('help').example, 44, C.cyan, 700);
-  text(54, 222, guide ? '每次发送一条指令，用空格分隔各项参数。' : '把 Maoyu 换成游戏 ID，绑定后用 me 代表自己。', 32, C.dim);
+  text(54, 222, guide ? '每次发送一条指令，用空格分隔各项参数。' : '把「昵称」换成游戏昵称，绑定后用 me 代表自己。', 32, C.dim);
 
   // 罗盘沿用战绩卡片的渐变描边。
   body.push('<g transform="translate(1128 140)" fill="none" stroke="url(#iris)">',

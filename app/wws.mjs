@@ -22,29 +22,29 @@ for (const [cmd, syntax, , ...aliases] of commands) {
 
 export const guide = [
   ['首次使用', [
-    ['wws bind asia Maoyu', '把 Maoyu 换成完整游戏昵称。仅支持亚服，重新绑定会替换原账号。'],
+    ['wws bind asia 昵称', '把「昵称」换成你的完整游戏昵称。仅支持亚服，重新绑定会替换原账号。'],
     ['wws me bind', '核对昵称、账号 ID、区服和近期记录状态。绑定后可用 me 代表自己。'],
     ['wws recent on', '绑定后需单独开启。收到开启成功的回复后，打几场随机战再查近期战绩。'],
     ['wws unbind', '解除当前 QQ 与游戏账号的绑定。换号后请重新检查近期记录状态。'],
   ]],
   ['随机战总表', [
     ['wws me', '查看自己的累计战绩和评分。想看最近几天的表现，请用下方近期指令。'],
-    ['wws asia Maoyu', '按昵称查询其他玩家的公开战绩。查询前无需绑定自己的账号。'],
+    ['wws asia 昵称', '按昵称查询其他玩家的公开战绩。查询前无需绑定自己的账号。'],
     ['wws @群友', '输入 wws 和空格，再从 QQ 成员列表选择已绑定的群友。'],
   ]],
   ['近期战绩', [
     ['wws me recent', '默认查 1 天随机战，也可发 wws recent。卡片分列单野、双排和三排。'],
     ['wws me recent 7', '把 7 换成 1～360 的任意整数。记录不足时，从区间内最早的快照算起。'],
     ['wws me rank recent 30', '查询近 30 天单人排位。随机战用 pvp 替换 rank，也可直接省略。'],
-    ['wws asia Maoyu recent 14', '对方开启记录后即可查。将 recent 换成 rank recent 可查排位。'],
+    ['wws asia 昵称 recent 14', '对方开启记录后即可查。将 recent 换成 rank recent 可查排位。'],
     ['wws me recent 20261201-20261207', '按北京时间查询，包含首尾两天。日期写成八位数字，中间用短横线连接。',
       '需要首日和末日次日的快照。末日为今天时，统计到查询时刻。'],
     ['wws recent off', '关闭此绑定的记录。普通账号完全停采后重新开启，记录会从头开始。'],
   ]],
   ['港口估值与双人对比', [
     ['wws value me', '查看港口估值。没有港口快照时，只统计有出击记录的舰船。'],
-    ['wws pk me Maoyu', '对比两名玩家的战绩。双方均可填游戏昵称、me 或在 QQ 中选择群友。'],
-    ['wws vpk Maoyu Beta', '对比两个账号的港口估值。请留意双方统计的舰船范围。'],
+    ['wws pk me 昵称', '对比两名玩家的战绩。双方均可填游戏昵称、me 或在 QQ 中选择群友。'],
+    ['wws vpk 昵称A 昵称B', '对比两个账号的港口估值。请留意双方统计的舰船范围。'],
   ]],
   ['使用提示', [
     ['如何确认启动成功？', '等待开启成功的回复，或发送 wws me bind 查看近期记录状态。'],
@@ -57,7 +57,7 @@ export const guide = [
 export function helpWws(origin, detailed=false) {
   if (detailed) return guide.map(([title,rows]) =>
     [title,...rows.map(row => row.join('\n'))].join('\n')).join('\n\n');
-  return [...commands.map(([, syntax, label]) => `wws ${syntax}  ${label}`),
+  return [...commands.map(([, syntax, label]) => `wws ${syntax.replace("<ID>", "昵称")}  ${label}`),
     'wws help info  完整使用指南',
     'A、B 可填游戏ID、me 或 @群友。仅支持亚服。', origin || ''].join('\n').trim();
 }
