@@ -215,6 +215,13 @@ async function withCard(payload, text, deps, origin) {
 }
 
 async function run({ cmd, rest }, deps, origin, ctx) {
+  if (cmd==='ship') {
+    const [kind,target,...parts]=rest.split(' ');
+    if (!parts.length) return {text:'请填写舰名，例如 wws me ship 大和'};
+    const player=kind==='me' ? resolveTarget('me',ctx) : {nick:target};
+    if (player.error) return {text:player.error};
+    return deps.shipReport(player,parts.join(' '));
+  }
   if (cmd === 'keep') {
     const player = getBinding(ctx.userId);
     if (!player) return { text:'请先发送 wws bind asia 游戏ID' };

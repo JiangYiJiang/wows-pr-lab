@@ -36,6 +36,7 @@ npm start
 | `wws me bind` | 查看绑定昵称、账号 ID、区服和近期记录状态 |
 | `wws unbind` | 解除绑定 |
 | `wws me` 或 `wws asia Alpha` | 查自己或指定玩家的战绩 |
+| `wws me ship 大和` 或 `wws asia Alpha ship Slava` | 查单船累计随机战绩，支持中文名、英文名、舰船代码或数字 ID |
 | `wws recent on` / `wws recent off` | 开启或关闭当前绑定账号的近期记录 |
 | `wws me recent 7` / `wws asia Alpha recent 7` | 查询近期随机战，支持 1～360 天，默认 1 天，也可简写 `wws recent` 查自己 |
 | `wws me rank recent 30` | 查看近 30 天的单人排位战绩 |

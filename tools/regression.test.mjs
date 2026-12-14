@@ -154,6 +154,32 @@ test('Kokomi 绑定、账号查询与本项目估值指令', async () => {
   assert.match(helpWws(), /wws me bind/);
 });
 
+test('单船支持中英文、多词、编号和亚服补充舰名，不误选方括号同名船', async () => {
+  const {parseWws}=await import('../app/wws.mjs');
+  const {matchShip,shipReport}=await import('../app/shipbot.js');
+  const {createRequire}=await import('node:module');
+  const require=createRequire(import.meta.url);
+  const shipMeta=require('../app/data/shipmeta.json');
+  for (const name of ['大和','Yamato','YAMATO','PJSB018','4276041424'])
+    assert.equal(matchShip(name,shipMeta).sid,4276041424);
+  assert.equal(matchShip('国土',shipMeta).sid,3248404240);
+  assert.equal(matchShip('North Carolina',shipMeta).sid,4282333168);
+  assert.match(matchShip('Carolina',shipMeta).error,/完整舰名/);
+  assert.equal(parseWws('wws me ship 大和').cmd,'ship');
+  assert.equal(parseWws('wws asia Alpha ship North Carolina').cmd,'ship');
+  assert.equal(parseWws('wws me ship 大和 recent 7'),null);
+  const pvp={battles:10,wins:6,damage_dealt:900000,frags:11,damage_scouting:100000,
+    art_agro:10000000,torpedo_agro:1000000,capture_points:0,survived_battles:4,xp:15000};
+  const deps={shipMeta,baseline:require('../app/data/baselines.json'),sigma:require('../app/data/calibration.json').sigma,
+    fetchShips:async(id,sid)=>({[id]:[{ship_id:sid,pvp,pvp_solo:pvp}]})};
+  const player={id:123,name:'Alpha'};
+  const r=await shipReport(player,'大和',deps);
+  assert.match(r.text,/七维对比/);
+  assert.equal(r.image.readUInt32BE(16),1280);
+  assert.match((await shipReport(player,'大和',{...deps,baseline:{}})).text,/暂不评分/);
+  assert.match((await shipReport(player,'大和',{...deps,fetchShips:async()=>({123:[]})})).text,/没有可见/);
+});
+
 test('带 wws 的 QQ 提及保留为目标', async t => {
   const sent = Promise.withResolvers();
   t.mock.method(globalThis, 'fetch', async (_, init) => {

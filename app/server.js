@@ -1039,6 +1039,12 @@ const server = http.createServer(async (req, res) => {
         queryPk: (qa, qb, weights) => queryPk(qa, qb, weights, null),
         queryValuation: (q) => queryValuation(q, null),
         renderHelp,
+        shipReport: (player,name) => require('./shipbot').shipReport(player,name,{
+          lookup,shipMeta,baseline,sigma,
+          fetchShips: (id,sid) => capped(api('ships/stats',{
+            account_id:id,ship_id:sid,extra:'pvp_solo,pvp_div2,pvp_div3',
+          },0),20000),
+        }),
         recent: async args => (await loadRecent()).query(args),
         renderCard: (payload, origin) => renderPlayerCardPng(payload, origin || url.origin),
         renderPk: (payload) => renderPkCardPng(payload),

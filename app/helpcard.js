@@ -6,7 +6,7 @@ const { CARD_WIDTH: W, C, F, esc } = require('./card');
 function helpCardSvg(commands, guide) {
   const groups = [
     ['账号管理', C.cyan, ['bind', 'binding', 'unbind']],
-    ['战绩与估值', '#b4a6ff', ['me', 'player', 'valuation']],
+    ['战绩与估值', '#b4a6ff', ['me', 'player', 'ship', 'valuation']],
     ['近期战绩', C.cyan, ['recent', 'history', 'rankHistory']],
     ['双人对比', C.gold, ['pk', 'vpk']],
   ];

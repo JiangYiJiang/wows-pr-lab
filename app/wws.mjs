@@ -6,6 +6,7 @@ export const commands = [
   ['unbind', 'unbind', '解除绑定'],
   ['me', 'me', '查询自己的战绩', 'my'],
   ['player', 'asia <ID>', '查询玩家战绩', 'pr', 'rating', 'ps'],
+  ['ship', 'me ship 大和', '查询单船随机战绩'],
   ['recent', 'recent on', '开启近期记录，off 关闭'],
   ['history', 'me recent 7', '近 7 天，省略天数查 1 天'],
   ['rankHistory', 'me rank recent 7', '近期排位'],
@@ -15,7 +16,7 @@ export const commands = [
 ];
 const names = new Map();
 for (const [cmd, syntax, , ...aliases] of commands) {
-  if (['recent','history','rankHistory'].includes(cmd)) continue;
+  if (['ship','recent','history','rankHistory'].includes(cmd)) continue;
   names.set(cmd === 'binding' ? syntax : syntax.split(' ')[0], cmd);
   for (const alias of aliases) names.set(alias, cmd);
 }
@@ -29,6 +30,8 @@ export const guide = [
   ]],
   ['随机战总表', [
     ['wws me', '查看自己的累计战绩和评分。想看最近几天的表现，请用下方近期指令。'],
+    ['wws me ship 大和', '查询单船随机战绩。舰名可填中文、英文或舰船 ID。'],
+    ['wws asia 昵称 ship Slava', '查询指定玩家的单船战绩。英文舰名可带空格。'],
     ['wws asia 昵称', '按昵称查询其他玩家的公开战绩。查询前无需绑定自己的账号。'],
     ['wws @群友', '输入 wws 和空格，再从 QQ 成员列表选择已绑定的群友。'],
   ]],
@@ -77,6 +80,11 @@ export function parseWws(text) {
   if (key === 'recent' || key === 'me' || (key === 'asia' && args.length > 1)) {
     const target = key === 'asia' ? args.shift() : 'me';
     const tail = (key === 'recent' ? ['recent', ...args] : args).join(' ');
+    if (args[0]?.toLowerCase()==='ship' && key!=='recent' && /^\w+$/.test(target)) {
+      const ship=args.slice(1).join(' ');
+      if (ship.length>80 || /[\[\]\u2063]/u.test(ship) || /^(rank\b)|\brecent(s)?\b/i.test(ship)) return null;
+      return {cmd:'ship',rest:[key,target,ship].join(' ').trim()};
+    }
     const match = /^(?:(pvp|rank) )?recent(?: ([1-9]\d{0,5}|\d{8}-\d{8}))?$/i.exec(tail);
     if (match && /^\w+$/.test(target))
       return { cmd: 'recent', rest: [target, match[1]?.toLowerCase() || 'pvp', match[2] || '1'].join(' ') };

@@ -39,6 +39,7 @@ const spectrum = ['#ff91bc','#d1a1ff','#89caff','#48f4ee','#81ffbd','#dafa89'];
 const gradient = (id,colors)=>`<linearGradient id="${id}">${colors.map((c,i)=>`<stop offset="${i/(colors.length-1)}" stop-color="${c}"/>`).join('')}</linearGradient>`;
 const defs = gradient('rb',spectrum)+gradient('uiRail',palette.slice(0,8));
 const glyphs = {
+  ship:'M12 52L48 40L84 52L70 73H26Z M48 41V71 M29 45V30H67V45 M48 30V14L65 19L48 24 M16 82Q24 75 32 82T48 82T64 82T80 82',
   player:'M13 53L48 40L83 53L69 73H27Z M48 41V72 M28 46V32H68V46 M40 32V21H56V32 M19 82H77',
   port:'M48 31V79M30 42H66 M16 55Q20 74 48 80Q76 74 80 55 M14 66L16 54L28 58 M68 58L80 54L82 66 M48 15a8 8 0 1 0 .1 0',
   compare:'M15 34H80L62 16 M81 62H16L34 80',
