@@ -7,9 +7,10 @@ import { valuationCardSvg } from '../app/valuationcard.js';
 import { palette } from '../app/cardui.js';
 import { Q, rainbow, playerCardSvg } from '../app/card.js';
 
-test('九档指标共用配色，静态估值显示单船和占比，最高档使用实底渐变',()=>{
+test('仅 PR 可用炫彩，静态估值显示单船和占比，最高档使用实底渐变',()=>{
   assert.deepEqual([0,600,900,1200,1600,1850,2100,2400,2800].map(Q.score),palette);
-  assert.deepEqual(palette.map((_,i)=>rainbow(i/8)),palette);
+  assert.deepEqual(palette.map((_,i)=>rainbow(i/8)),[...palette.slice(0,8),palette[7]]);
+  for(const color of [Q.wr(100),Q.xp(5000),Q.z(4),Q.battles(50000),rainbow(2)]) assert.equal(color,palette[7]);
   const svg=playerCardSvg({player:{name:'Example'},score:{T:2800}});
   assert.match(svg,/fill="url\(#rb\)" opacity="1"/);
   assert.doesNotMatch(svg,/fill="undefined"/);

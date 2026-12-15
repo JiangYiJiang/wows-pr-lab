@@ -101,8 +101,8 @@ function sideHead(p, side) {
   const cls = p.classes && p.classes[0];
   return `<div class="duelside ${side}">
     <div class="dname">${esc(p.name)}</div>
-    <div class="dscore" style="color:${band[2]}">${fmt(p.T)}</div>
-    <div class="dband" style="color:${band[2]};background:${band[2]}1f">${band[1]}</div>
+    <div class="dscore${band === BANDS[0] ? " pr-spectrum" : ""}" style="color:${band[2]}">${fmt(p.T)}</div>
+    <div class="dband${band === BANDS[0] ? " pr-spectrum" : ""}" style="color:${band[2]};background:${band[2]}1f">${band[1]}</div>
     <div class="dsub">超过 ${p.percentile}% · 计入 ${fmt(p.battles)} 场 / ${p.shipsCount} 艘</div>
     ${cls ? `<div class="dsub">主力 ${esc(cls.label)} ${fmt(cls.battles)} 场</div>` : ''}
   </div>`;

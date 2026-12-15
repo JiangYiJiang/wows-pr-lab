@@ -108,8 +108,8 @@ function render(d) {
   <div class="card">
     <div class="score-main">
       <div class="gauge">
-        <div class="T" style="color:${band[2]}">${fmt(s.T)}</div>
-        <div class="band" style="color:${band[2]};background:${band[2]}1f">${band[1]}</div>
+        <div class="T${band === BANDS[0] ? " pr-spectrum" : ""}" style="color:${band[2]}">${fmt(s.T)}</div>
+        <div class="band${band === BANDS[0] ? " pr-spectrum" : ""}" style="color:${band[2]};background:${band[2]}1f">${band[1]}</div>
         <div class="sub">约超过 ${s.percentile}% 的参考玩家</div>
       </div>
       <div class="who">
@@ -368,7 +368,7 @@ function drawShips() {
       <td>${fmt(sh.battles)}</td>
       <td style="color:#65748c">${shrink}%</td>
       <td>${sh.C.toFixed(2)}</td>
-      <td><span class="tpill" style="color:${b[2]};background:${b[2]}1f">${Math.round(sh.tShip)}</span></td>
+      <td><span class="tpill${b === BANDS[0] ? " pr-spectrum" : ""}" style="color:${b[2]};background:${b[2]}1f">${Math.round(sh.tShip)}</span></td>
     </tr>`;
   }).join('');
 

@@ -309,3 +309,12 @@ tr[data-href]:hover .shiplink{text-decoration:underline;text-underline-offset:3p
 @media(max-width:560px){
   .pkbtn{font-size:13px;padding:7px 14px}
 }
+
+/* 仅最高档 PR 及其评级使用炫彩 */
+@supports (background-clip: text) {
+  .pr-spectrum {
+    background: linear-gradient(105deg,#ff91bc,#d1a1ff,#89caff,#48f4ee,#81ffbd,#dafa89) !important;
+    background-clip: text !important;
+    color: transparent !important;
+  }
+}

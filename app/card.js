@@ -88,9 +88,9 @@ function fmtDate(unix) {
 
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 
-/** 彩虹色：t=0 差（红）→ t=1 炫彩 */
+/** 普通指标最高深紫，保留原有分档边界 */
 function rainbow(t) {
-  return Number.isFinite(t) ? ui.palette[Math.round(8*clamp01(t))] : C.dim;
+  return Number.isFinite(t) ? ui.palette[Math.min(7, Math.round(8*clamp01(t)))] : C.dim;
 }
 
 /** 绝对标尺：每个指标固定「差→好」区间，跨玩家可比 */
