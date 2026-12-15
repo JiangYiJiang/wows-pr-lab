@@ -212,7 +212,7 @@ async function queryPlayer(q, weights, env, ip, origin) {
   if (!/^[\x21-\x7E]+$/.test(q)) {
     return { ok: false, error: '昵称只包含英文、数字和符号，不支持中文或空格' };
   }
-  const pKey = `pl:pr2:${q.toLowerCase()}|${weights ? JSON.stringify(weights) : 'default'}`;
+  const pKey = `pl:pr2-groups:${q.toLowerCase()}|${weights ? JSON.stringify(weights) : 'default'}`;
   const hitPayload = await cacheGet(origin, pKey);
   if (hitPayload) return hitPayload;
 
@@ -249,7 +249,7 @@ async function queryPlayer(q, weights, env, ip, origin) {
     score: {
       version:'2.0', mix:score.mix, T: score.T, percentile: score.percentile, ci: score.ci,
       battles: score.battles, shipsCount: score.shipsCount,
-      zAcc: score.zAcc, dims: score.dims, classes: score.classes,
+      zAcc: score.zAcc, dims: score.dims, classes: score.classes, tiers: score.tiers,
       ships: score.ships, weights: null,
     },
     params: {

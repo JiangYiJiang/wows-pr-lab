@@ -90,7 +90,7 @@ function scoreAccount({ships:rows,meta}) {
       const sum=k=>g.ships.reduce((v,r)=>v+r[k],0);
       const n=sum('battles');
       return {[key]:id,zs:a.C,T:a.T,battles:n,winrate:100*sum('wins')/n,avgDamage:sum('dmg')/n,
-        avgFrags:sum('frags')/n,avgXp:sum('xp')/n,z:a.dims};
+        avgFrags:sum('frags')/n,avgXp:sum('xp')/n,z:{...a.z,...a.dims}};
     });
   }
   const a=aggregate(all);

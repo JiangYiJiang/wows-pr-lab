@@ -282,6 +282,12 @@ test('PR 2.0 anchors, 35% win rate, mode isolation and unbounded tail',async()=>
   assert.equal(solo.T,solo.ships[0].tShip);
   assert.deepEqual(solo.mix,[1,0,0]);
   assert.equal(solo.dims.scout,0);
+  const svg=playerCardSvg({score:solo});
+  for(const [key,label] of [['dmg','100,000'],['frags','1.00']]){
+    for(const row of [solo.classes[0],solo.tiers[0]]) assert.equal(row.z[key],solo.dims[key]);
+    const cells=svg.split('<text ').filter(t=>t.includes('>'+label+'</text>') && t.startsWith('x=') && t.split('>')[0].includes('fill="'+Q.z(solo.dims[key])+'"'));
+    assert.equal(cells.length,2);
+  }
   const result=run({pvp_solo:stat,pvp_div2:stat,pvp_div3:stat});
   result.mix.forEach((v,i)=>assert.ok(Math.abs(v-[.6,.25,.15][i])<1e-8));
   assert.ok(Number.isFinite(result.T));
