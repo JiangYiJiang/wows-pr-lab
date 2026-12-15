@@ -47,7 +47,8 @@ test('近期记录开关、跨日差值、排位、PNG 和异常保护', async t
   const stats = n => ({battles:n,wins:n,frags:n,xp:100*n,damage_dealt:500*n,survived_battles:n});
   const ship = n => ({ship_id:1,pvp:stats(n*3),pvp_solo:stats(n),pvp_div2:stats(n),pvp_div3:stats(n),rank_solo:stats(n)});
   let n=1;
-  const api = async () => ({12345:[ship(n)]});
+  const extraShips=[];
+  const api = async () => ({12345:[ship(n),...extraShips]});
   const service = createRecent(api,{1:{zh:'大和'}},()=>now);
   const query = params => service.query({player,userId:'1',mode:'pvp',period:'7',...params});
   assert.match((await query({})).text,/尚未开启/);
@@ -67,6 +68,13 @@ test('近期记录开关、跨日差值、排位、PNG 和异常保护', async t
   assert.match(r.text,/大和  6/);
   assert.equal(r.image.toString('ascii',1,4),'PNG');
   assert.match((await query({mode:'rank'})).text,/排位  2/);
+  for(let id=2;id<=81;id++) extraShips.push({...ship(1),ship_id:id});
+  const full=await query({});
+  assert.match(full.text,/舰船 · 81 艘/);
+  assert.match(full.text,/^81  3  /m);
+  assert.equal(full.image.readUInt32BE(20),r.image.readUInt32BE(20)+80*64);
+  assert.match((await query({mode:'rank'})).text,/^81  1  /m);
+  extraShips.length=0;
   const { handleOneBot } = await import('../app/onebot.mjs');
   const sent = Promise.withResolvers();
   t.mock.method(globalThis,'fetch',async (_,options) => {

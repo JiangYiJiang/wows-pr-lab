@@ -88,8 +88,8 @@ function report(name, rank, start, end, meta) {
   if (rank) add('排位',totals[4]);
   else ['总体','单野','双排','三排'].forEach((label,i) => add(label,totals[i]));
   rows.push(['舰船 · '+ships.length+' 艘',...rows[0].slice(1)]);
-  for (const [id,v] of ships.slice(0,30)) add(meta[id]?.zh || meta[id]?.name || id,v);
-  const note = ships.length > 30 ? '明细仅列场次最多的 30 艘，总体包含所有舰船' : '按公开累计战绩差值统计';
+  for (const [id,v] of ships) add(meta[id]?.zh || meta[id]?.name || id,v);
+  const note = '按公开累计战绩差值统计';
   const text = [title,range,...rows.map(r => r.join('  ')),note].join('\n');
   const h = 270+rows.length*64;
   const body = rows.map((r,i) => {
