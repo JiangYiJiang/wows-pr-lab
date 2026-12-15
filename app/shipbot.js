@@ -1,7 +1,7 @@
 'use strict';
 const {frame,C}=require('./cardui');
 const {esc,cut,Q,tierOf,renderPng,rainbow}=require('./card');
-const {findBaseline}=require('./scorer');
+const {model}=require('./pr2');
 const {buildShipDetail,CLASS_NAME}=require('./shipdetail');
 const extra=require('./data/ship-search.json');
 
@@ -35,9 +35,9 @@ const pct=n=>Number.isFinite(n)?fmt(n,2)+'%':'—';
 const rate=v=>v?.shots?pct(100*v.hits/v.shots):'—';
 function detailFor(ship,data,baseline,sigma) {
   const p=data.pvp;
-  const base=findBaseline(baseline,ship);
+  const base=model.base[ship.sid];
   if (!base) return null;
-  const row={sid:ship.sid,b:p.battles,wins:p.wins,dmg:p.damage_dealt,frags:p.frags,
+  const row={split:data,sid:ship.sid,b:p.battles,wins:p.wins,dmg:p.damage_dealt,frags:p.frags,
     scout:p.damage_scouting,pot:p.art_agro+p.torpedo_agro,cap:p.capture_points,
     surv:p.survived_battles,xp:p.xp,pvp:p};
   if (['wins','dmg','frags','scout','pot','cap','surv'].some(k=>!Number.isFinite(row[k]))) return null;
@@ -59,12 +59,12 @@ function shipCard(player,ship,data,detail) {
   text(52,57,'WOWS   /   ASIA     ·     单船随机战绩',26,C.cyan);
   text(48,131,cut(title,30),title.length>20?40:54);
   text(52,183,cut(player,25)+'    /    '+cut(ship.name||ship.idStr,32),28,C.dim);
-  const band=pr>=2500;
+  const band=pr>=2800;
   rect(216,86,band?'url(#rb)':C.card);
   const color=band?C.bg1:detail?Q.score(pr):C.dim;
   const label=detail?tierOf(pr).zh:'暂不评分';
   text(76,273,label,36,color);
-  text(1204,273,'PR   '+(detail?pr:'—'),40,color,true);
+  text(1204,273,'估算 PR   '+(detail?pr:'—'),40,color,true);
   plain.push(player+' · '+title,label+'  PR '+(detail?pr:'—'));
   let y=370;
   function section(label) {
@@ -100,15 +100,11 @@ function shipCard(player,ship,data,detail) {
   });
   y+=276;
   if (detail) {
-    section('七维对比');
-    const grid=[74,462,732,1000,1204];
-    line(['指标','个人','同船基准','差值','权重'],grid);
+    section('八项对比');
+    const grid=[74,770,1204];
+    line(['指标','标准分','权重'],grid);
     for(const d of detail.dims) {
-      const show=n=>Number.isFinite(n)?fmt(n,d.digits)+d.suffix:'—';
-      const diff=d.actual-d.base;
-      const shade=d.base>0?Q.z(d.z):C.dim;
-      line([d.label,show(d.actual),show(d.base),d.base>0?(diff>0?'+':'')+show(diff):'—',d.weight+'%'],
-        grid,[C.text,shade,C.dim,shade,C.text]);
+      line([d.label,fmt(d.z,2),d.weight+'%'],grid,[C.text,Q.z(d.z),C.text]);
     }
   } else {
     text(52,y,'评分数据不足，仅展示实际战绩。',26,C.dim);

@@ -6,8 +6,8 @@
  *   查询时间
  *   对手栏：左昵称 / 中间 VS 圆章 / 右昵称（下方各一行 区服 — account_id）
  *   比分面板：两侧 PR 大字 + 档位标签 + 场次舰船数，中间给差值 / 维度胜负
- *   雷达对比：七维雷达（z 值）与分舰种雷达（PR 0–3000）并排
- *   七维对比：每维一条按比例分割的长方体条（左蓝右黄），条右侧给 A−B 差值
+ *   雷达对比：五维雷达（z 值）与分舰种雷达（PR 0–5000）并排
+ *   五维对比：每维一条按比例分割的长方体条（左蓝右黄），条右侧给 A−B 差值
  *   分舰种对比：同一种条风格，按双方舰种 PR 的比例分割
  * ---------------------------------------------------------------
  * 依赖 app/card.js 的配色与工具，评分口径复用 app/scorer.js 的 scoreOf。
@@ -31,15 +31,7 @@ const HC = {
   onB: '#2a1f04',
 };
 
-const DIMS = [
-  { key: 'wr', label: '胜率' },
-  { key: 'dmg', label: '伤害' },
-  { key: 'frags', label: '击杀' },
-  { key: 'scout', label: '侦察' },
-  { key: 'pot', label: '抗伤' },
-  { key: 'cap', label: '占点' },
-  { key: 'surv', label: '存活' },
-];
+const DIMS = Object.entries({wr:'取胜',output:'输出',scout:'情报',pressure:'承压',control:'控场'}).map(([key,label])=>({key,label}));
 
 const CLASS_ROWS = [
   { type: 'AirCarrier', label: '航母', en: ' CV' },
@@ -61,16 +53,16 @@ const sgnInt = (v) => {
   return (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n).toLocaleString('en-US');
 };
 
-// 七维 z → 0..1：z=0 落在半幅，每 1σ 走 36%
+// 五维 z → 0..1：z=0 落在半幅，每 1σ 走 36%
 const zNorm = (z) => clamp(0.06, 1, 0.5 + (Number(z) || 0) * 0.36);
-// 舰种 PR → 0..1：内圈 0、外圈 3000
-const prNorm = (t) => clamp(0, 1, (Number(t) || 0) / 3000);
+// 舰种 PR → 0..1：内圈 0、外圈 5000
+const prNorm = (t) => clamp(0, 1, (Number(t) || 0) / 5000);
 
 function classT(item) {
   if (!item) return null;
   const b = Number(item.battles || 0);
   if (!b) return null;
-  return Math.round(clamp(0, 3000, scoreOf(item.zs)));
+  return Math.round(scoreOf(item.zs));
 }
 
 /** 在 (cx,cy) 画一张雷达图；axes = [{label, va, vb, na, nb}] */
@@ -255,7 +247,7 @@ function pkCardSvg(pk, opt = {}) {
   const subY = 352;
   const rcy = subY + 60 + R;
 
-  // 七维
+  // 五维
   const dimSrc = {};
   (l1.dims || []).forEach((d) => { dimSrc[d.key] = { a: Number(d.a || 0), b: Number(d.b || 0) }; });
   const zaOf = (k) => (dimSrc[k] ? dimSrc[k].a : Number((a.dims && a.dims[k]) || 0));
@@ -266,7 +258,7 @@ function pkCardSvg(pk, opt = {}) {
     return { label: d.label, va: sgn(za), vb: sgn(zb), na: zNorm(za), nb: zNorm(zb) };
   });
   const cxL = PAD + INNER / 4;
-  body.push(`<text x="${cxL}" y="${subY}" fill="${C.dim}" font-size="12.5" text-anchor="middle" letter-spacing="1">七维</text>`);
+  body.push(`<text x="${cxL}" y="${subY}" fill="${C.dim}" font-size="12.5" text-anchor="middle" letter-spacing="1">五维</text>`);
   body.push(radar(dimAxes, cxL, rcy, R, false, hidden.b));
 
   // 分舰种
@@ -291,8 +283,8 @@ function pkCardSvg(pk, opt = {}) {
 
   y = rcy + R + 26 + 17 + 52;
 
-  // ── 七维对比 ──────────────────────────────────────────────
-  body.push(sectionTitle(PAD, y, '七维对比'));
+  // ── 五维对比 ──────────────────────────────────────────────
+  body.push(sectionTitle(PAD, y, '五维对比'));
   y += 34;
   body.push(barHead(y, a.name || 'A', b.name || 'B'));
   y += 14;

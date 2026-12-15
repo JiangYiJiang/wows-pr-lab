@@ -8,13 +8,13 @@ const out = document.getElementById('out');
 const back = document.getElementById('back');
 
 const BANDS = [
-  [2500, '战舰仙人', '#d946ef'],
-  [2250, '神佬水平', '#7c3aed'],
-  [2000, '大佬水平', '#a855f7'],
-  [1800, '非常好', '#3b82f6'],
-  [1600, '很好', '#16a34a'],
-  [1350, '好', '#4ade80'],
-  [1000, '平均水平', '#eab308'],
+  [2800, '战舰仙人', '#d946ef'],
+  [2400, '顶尖', '#7c3aed'],
+  [2100, '卓越', '#a855f7'],
+  [1850, '优秀', '#3b82f6'],
+  [1600, '良好', '#16a34a'],
+  [1200, '平均水平', '#4ade80'],
+  [900, '普通', '#eab308'],
   [600, '低于平均', '#f97316'],
   [-999, '还需努力', '#ef4444'],
 ];
@@ -56,20 +56,7 @@ function barHtml(ratio) {
 }
 
 function cmpRow(d) {
-  const up = d.ratio >= 1;
-  const isPt = d.suffix === '%';
-  const gap = isPt
-    ? `${Math.abs(d.actual - d.base).toFixed(2)}pt`
-    : `${(Math.round(Math.abs(d.ratio - 1) * 1000) / 10)}%`;
-  const col = up ? '#3ddc97' : '#ff8f5c';
-  const zero = d.weight === 0 ? '<span class="w0" title="该维度权重为 0，只展示不参与评分">不计分</span>' : '';
-  return `<div class="cmprow${d.weight === 0 ? ' zero' : ''}">
-    <span class="cmpname">${d.label}${zero}</span>
-    ${barHtml(d.ratio)}
-    <span class="cmpval">${fmt(d.actual, d.digits)}${d.suffix}<em> / ${fmt(d.base, d.digits)}${d.suffix}</em></span>
-    <span class="cmpratio" style="color:${col}">${up ? '↑ +' : '↓ −'}${gap}</span>
-    <span class="cmppct">超过 <b style="color:${col}">${d.pct}%</b></span>
-  </div>`;
+  return '<div class="cmprow"><span>'+esc(d.label)+'</span>'+barHtml(Math.max(0,1+d.z/3))+'<span>'+d.z.toFixed(2)+'</span><span>'+d.weight+'%</span></div>';
 }
 
 function stat(label, value, sub) {
@@ -106,14 +93,14 @@ function render(d) {
       <div class="gauge">
         <div class="T" style="color:${band[2]}">${fmt(sc.tShip)}</div>
         <div class="band" style="color:${band[2]};background:${band[2]}1f">${band[1]}</div>
-        <div class="sub">全服同船平均 1,500</div>
+        <div class="sub">PR 2.0 · 单船估算</div>
       </div>
       <div class="who">
         <div class="kpis">
           <div class="kpi"><div class="k">场次</div><div class="v">${fmt(sc.battles)}</div></div>
           <div class="kpi"><div class="k">胜率</div><div class="v">${st.winrate.toFixed(2)}%</div></div>
           <div class="kpi"><div class="k">队内排名</div><div class="v">${d.fleet.rank} <span style="font-size:13px;color:var(--dim2)">/ ${d.fleet.total}</span></div></div>
-          <div class="kpi"><div class="k">收缩权重</div><div class="v">${Math.round(sc.shrink * 100)}%</div></div>
+          <div class="kpi"><div class="k">场次参考</div><div class="v">${Math.round(sc.shrink * 100)}%</div></div>
         </div>
         <div class="note" style="margin-top:12px">
           综合比值 C = <b>${sc.C.toFixed(3)}</b>
@@ -123,9 +110,9 @@ function render(d) {
   </div>
 
   <div class="card">
-    <div class="sec-title">与全服对比</div>
+    <div class="sec-title">同船表现</div>
     <div class="cmphead">
-      <span>维度</span><span>相对全服</span><span>本船 / 全服</span><span>差距</span><span>百分位</span>
+      <span>维度</span><span>相对基准</span><span>标准分</span><span>权重</span>
     </div>
     <div class="cmps">${cmps}</div>
   </div>
@@ -153,10 +140,8 @@ function render(d) {
       <summary>这页的数字怎么来的？</summary>
       <div class="inner">
         1. 数据来自 Wargaming 官方 API 的 <code>ships/stats</code>（随机战），即该玩家这艘船的全部历史累计。<br>
-        2. 基准是该船在全服（三区合并）的全部玩家平均值，来自第三方公开基准表。<br>
-        3. 每个维度算 <code>z = ln(本船/全服) / σ</code>，再按舰种权重加权成 C；百分位由 z 换算成标准正态分布的分位。<br>
-        4. 单船分 = <code>1500 + 500 × C</code>，1500 表示"和这条船的全服平均一模一样"；队内排名按 C 排序。<br>
-        <span style="color:#65748c">注意：单船分未做小样本收缩，场次很少的船分数波动大（列表页的「收缩权重」列即为此）。</span>
+        2. 随机战按单野、双排、三排分开计算。胜率占 35%，其余指标按舰种拟合。<br>
+        3. 单船借用账号分位曲线估算，场次少时仅供参考。
       </div>
     </details>
   </div>`;

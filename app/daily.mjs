@@ -32,20 +32,33 @@ export async function roster(group,call=onebot,lookup=getBinding) {
 
 export function dailyPR(a,b,random,ranked,meta,refs) {
   if (!refs || !a.scoring || !b.scoring) return null;
-  const merged=new Map();
-  for (const [mode,list] of [random,ranked].entries()) {
-    for (const [sid,stats] of list) {
-      const start=a.rows[sid]?.[mode?4:0][0] ? a.scoring[sid]?.[mode] : [0,0,0];
-      const extra=b.scoring[sid]?.[mode]?.map((v,i)=>
-        Number.isFinite(v) && Number.isFinite(start?.[i]) && v>=start[i] ? v-start[i] : null);
-      if (!extra || extra[0]==null || extra[1]==null) return null;
-      const values=[...stats,...extra];
-      const prev=merged.get(sid);
-      merged.set(sid,prev ? values.map((v,i)=>v==null || prev[i]==null ? null : v+prev[i]) : values);
+  const ships=[];
+  for (const [sid,stats] of random) {
+    const [battles,wins,dmg,frags,xp,surv]=stats;
+    const row={sid,b:battles,wins,dmg,frags,xp,surv};
+    if (b.rows?.[sid]?.length>=4) {
+      row.split={};
+      for (const [i,key] of ['pvp_solo','pvp_div2','pvp_div3'].entries()) {
+        const prev=a.rows[sid]?.[i+1];
+        const [n,w,d,k,,s]=b.rows[sid][i+1].map((v,j)=>v-(prev?.[j]??0));
+        if (!n) continue;
+        const extra=(b.modeStats?.[sid]?.[i]||[]).map((v,j)=>{
+          const old=prev?.[0]?a.modeStats?.[sid]?.[i]?.[j]:0;
+          return Number.isFinite(v)&&Number.isFinite(old)&&v>=old?v-old:null;
+        });
+        const [scout,pot,capture_points,team_capture_points,dropped_capture_points,
+          team_dropped_capture_points,battles_since_510]=extra;
+        row.split[key]={b:n,wins:w,dmg:d,frags:k,surv:s,scout,pot,capture_points,
+          team_capture_points,dropped_capture_points,team_dropped_capture_points,battles_since_510};
+      }
+    } else {
+      const old=a.rows[sid]?.[0]?.[0]?a.scoring[sid]?.[0]:[0,0];
+      const current=b.scoring[sid]?.[0];
+      if (![0,1].every(i=>Number.isFinite(current?.[i])&&Number.isFinite(old?.[i])&&current[i]>=old[i])) return null;
+      row.scout=current[0]-old[0];row.pot=current[1]-old[1];
     }
+    ships.push(row);
   }
-  const ships=Array.from(merged,([sid,[b,wins,dmg,frags,xp,surv,scout,pot,cap]])=>
-    ({sid,b,wins,dmg,frags,xp,surv,scout,pot,cap}));
   const result=scoreAccount({ships,meta},{...refs,weights:WEIGHTS,omitMissingCap:true});
   return result.shipsCount ? result.T : null;
 }

@@ -96,8 +96,8 @@ const DATA = path.join(__dirname, 'data');
 const PUBLIC = path.join(__dirname, 'public');
 
 const baseline = JSON.parse(fs.readFileSync(path.join(DATA, 'baselines.json'), 'utf8'));
-const calibration = JSON.parse(fs.readFileSync(path.join(DATA, 'calibration.json'), 'utf8'));
-const sigma = calibration.sigma;
+const calibration = require('./data/pr2.json');
+const sigma = Object.fromEntries(Object.entries(calibration.weights).map(([type,m])=>[type,m[0][1]]));
 const shipMetaPath = path.join(DATA, 'shipmeta.json');
 const shipMeta = fs.existsSync(shipMetaPath) ? JSON.parse(fs.readFileSync(shipMetaPath, 'utf8')) : {};
 // 随版本发布的资料优先，WG 动态补齐的船只只写入运行目录。
@@ -376,7 +376,7 @@ async function fetchRaw(id) {
   // 但宁可慢一点也绝不能拿「空战绩」算出一个假的 PR。
   const [infoMap, st] = await Promise.all([
     capped(api('account/info', { account_id: id }, 0), 12000),
-    capped(api('ships/stats', { account_id: id }, 0), 20000),
+    capped(api('ships/stats', { account_id: id, extra:'pvp_solo,pvp_div2,pvp_div3' }, 0), 20000),
   ]);
   // st 为 null 说明接口超时/失败（不是「这号没船」），此时必须报错而不是降级成空数据
   if (st == null) {
@@ -385,11 +385,11 @@ async function fetchRaw(id) {
     throw err;
   }
   const info = (infoMap && infoMap[id]) || null;
-  // 总表只请求默认 pvp，近期战绩另用 extra 拉取组队明细。
+  // 分模式数据用于 PR 2.0。
   const rows = (((st && st[id]) || [])).map((s) => {
     const p = s.pvp || {};
     return {
-      sid: s.ship_id, b: p.battles || 0, dmg: p.damage_dealt || 0, frags: p.frags || 0,
+      split: s, sid: s.ship_id, b: p.battles || 0, dmg: p.damage_dealt || 0, frags: p.frags || 0,
       scout: p.damage_scouting || 0, pot: (p.art_agro || 0) + (p.torpedo_agro || 0),
       cap: p.capture_points || 0, surv: p.survived_battles || 0, wins: p.wins || 0,
       xp: p.xp || 0,
@@ -450,7 +450,7 @@ async function computePlayer(q, weights) {
   const metaWarning = missing ? `舰船资料不全，${missing} 艘未计入评分` : '';
 
   const score = scoreAccount({ ships: rows, meta: shipMeta }, { baseline, sigma, calibration, weights: weights || undefined });
-  if (missing && !score.shipsCount) return { ok: false, error: '舰船资料暂不完整，无法计算评分，请稍后重试' };
+  if (!score.shipsCount) return { ok: false, error: '缺少有效分模式战绩，无法计算评分' };
   // 有的号把战绩设成隐藏，WG 会直接返回 statistics: null，这里必须兜住（以前会 500）
   const stats = info.statistics || {};
   const pvp = stats.pvp || {};
@@ -472,11 +472,11 @@ async function computePlayer(q, weights) {
       },
     },
     score: {
-      T: score.T, percentile: score.percentile, ci: score.ci,
+      version:'2.0', mix:score.mix, T: score.T, percentile: score.percentile, ci: score.ci,
       battles: score.battles, shipsCount: score.shipsCount,
       zAcc: score.zAcc, dims: score.dims, classes: score.classes, tiers: score.tiers,
       ships: score.ships,
-      weights: weights || null,
+      weights: null,
     },
     params: {
       sigma, sampleSize: calibration.sampleSize, generatedAt: calibration.generatedAt,
@@ -561,13 +561,11 @@ async function queryShip(q, sid, weights, ip) {
   const meta = shipMeta[sid];
   if (!meta) return { ok: false, error: '该舰船资料暂不可用，请稍后重试' };
 
-  const base = findBaseline(baseline, meta);
-  if (!base) return { ok: false, error: `该舰船暂无全服基准数据（${meta.zh || meta.name}），无法计算评分` };
-
   const detail = buildShipDetail({
-    row, rows: raw.rows, meta, base,
+    row, rows: raw.rows, meta,
     allMeta: shipMeta, baselines: baseline, sigma, weights: weights || undefined,
   });
+  if (!detail) return {ok:false,error:'分模式样本不足，暂不评分'};
 
   const payload = {
     ok: true,
@@ -1254,7 +1252,7 @@ const server = http.createServer(async (req, res) => {
         dims: DIMS,
         weights: require('./scorer').WEIGHTS,
         sigma,
-        calibration: { n: calibration.sampleSize, mode: calibration.mode || 'empirical', scaleZ: calibration.scaleZ || null, generatedAt: calibration.generatedAt, stats: calibration.stats, version: calibration.version, anchors: calibration.anchors || null },
+        calibration: { n: calibration.sampleSize, mode: calibration.mode || 'empirical', scaleZ: calibration.scaleZ || null, generatedAt: calibration.generatedAt, stats: calibration.stats, version: calibration.version, anchors: calibration.pr },
         dist: calibration.dist || null,
       }));
       return;

@@ -2,11 +2,13 @@
 /**
  * 单船详情（Worker 与本地 server 共用）
  * 输入：该玩家这艘船的原始 pvp 数据 + 全服同船基准
- * 输出：单船评分、七维对比（含全服百分位）、详细数据
+ * 输出：单船评分、八项标准分、详细数据
  */
-const { shipComposite, DIMS, SHRINK_K, SCORE_MEAN, SCORE_SD, WEIGHTS, findBaseline } = require('./scorer');
+const {single,keys}=require('./pr2');
 
 const DIM_META = {
+  capture:{label:'占领占比',digits:2,suffix:'%'},
+  defense:{label:'防守占比',digits:2,suffix:'%' },
   wr: { label: '胜率', digits: 2, suffix: '%', ratio: 100 },
   dmg: { label: '伤害', digits: 0, suffix: '', ratio: 1 },
   frags: { label: '击杀', digits: 2, suffix: '', ratio: 1 },
@@ -53,36 +55,14 @@ function actualOf(row, key) {
  *  sigma, weights
  */
 function buildShipDetail({ row, rows = [], meta, base, allMeta = {}, baselines = {}, sigma, weights }) {
-  const { C, z } = shipComposite(row, base, meta.type, sigma, weights);
-  const shrunk = C * (row.b / (row.b + SHRINK_K));
-
-  // 在玩家自己船队里的排名（按单船分，只统计有基准的船）
-  let higher = 0, total = 0;
-  for (const r of rows) {
-    const m = allMeta[r.sid];
-    const b0 = m && findBaseline(baselines, m);
-    if (!b0) continue;
-    total++;
-    const { C: c } = shipComposite(r, b0, m.type, sigma, weights);
-    if (c > C + 1e-9) higher++;
-  }
-  const rank = higher + 1;
-
-  const wTable = weights || WEIGHTS;
-  const wRow = wTable[meta.type] || wTable.Cruiser || {};
-
-  const dims = DIMS.map((k) => {
-    const m = DIM_META[k];
-    const wt = wRow[k] || 0;
-    const actual = actualOf(row, k);
-    const bv = base[k];
-    const ratio = bv > 0 ? actual / bv : 1;
-    return {
-      key: k, label: m.label, digits: m.digits, suffix: m.suffix,
-      actual, base: bv, ratio, weight: wt, z: z[k] || 0,
-      pct: Math.round(phi(z[k] || 0) * 1000) / 10,
-    };
-  });
+  const result=single(row,meta);
+  if (!result) return null;
+  const {C,z}=result;
+  const scores=rows.map(r=>single(r,allMeta[r.sid])).filter(Boolean);
+  const total=scores.length, rank=1+scores.filter(r=>r.C>C+1e-9).length;
+  const dims=keys.map((key,i)=>({
+    key,label:DIM_META[key].label,z:z[key],weight:+(result.weights[i]*100).toFixed(1)
+  }));
 
   const p = row.pvp || {};
   const b = row.b || 0;
@@ -125,8 +105,8 @@ function buildShipDetail({ row, rows = [], meta, base, allMeta = {}, baselines =
     },
     fleet: { rank, total },
     score: {
-      C, tShip: Math.round(SCORE_MEAN + SCORE_SD * C),
-      shrink: b / (b + SHRINK_K), battles: b,
+      C, tShip: result.T,
+      shrink: Math.sqrt(b / (b + 100)), battles: b,
     },
     dims,
     stats,

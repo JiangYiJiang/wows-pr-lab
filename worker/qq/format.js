@@ -4,8 +4,8 @@
  * 单条消息控制在 ~600 字符内（太长会命中 40054007 消息长度超限）。
  */
 
-const DIM_LABEL = { wr: '胜率', dmg: '伤害', frags: '击杀', scout: '侦察', cap: '占点', pot: '抗伤', surv: '存活' };
-const DIM_ORDER = ['wr', 'dmg', 'frags', 'scout', 'cap', 'pot', 'surv'];
+const DIM_LABEL = {wr:'取胜',output:'输出',scout:'情报',pressure:'承压',control:'控场'};
+const DIM_ORDER = Object.keys(DIM_LABEL);
 
 function n(v) {
   const x = Number(v) || 0;
@@ -31,7 +31,7 @@ function link(url) {
 
 export function helpText(origin, opts = {}) {
   const lines = [
-    'wws 昵称          评级 T 分与七维',
+    'wws 昵称          PR 2.0与五维',
     'wws value 昵称    港区资产估值',
     'wws vpk 甲 乙     港区估值 PK',
     'wws pk A B        两个玩家对比',
@@ -65,12 +65,12 @@ export function playerText(p, origin) {
 
   const lines = [`【${name}】`];
   const head = [];
-  if (typeof s.T === 'number') head.push(`T ${Math.round(s.T)}`);
+  if (typeof s.T === 'number') head.push(`PR ${Math.round(s.T)}`);
   if (typeof s.percentile === 'number') head.push(`前 ${Math.max(1, Math.round(100 - s.percentile))}%`);
   if (s.battles) head.push(`${n(s.battles)} 场`);
   if (s.shipsCount) head.push(`${s.shipsCount} 艘`);
   if (head.length) lines.push(head.join(' · '));
-  if (dims.length) lines.push('七维 ' + dims.map((d) => `${d.label} ${signed(d.z)}`).join(' '));
+  if (dims.length) lines.push('五维 ' + dims.map((d) => `${d.label} ${signed(d.z)}`).join(' '));
   if (best && worst && best.k !== worst.k) {
     lines.push(`最强 ${best.label} ${signed(best.z)} · 最弱 ${worst.label} ${signed(worst.z)}`);
   }
@@ -128,8 +128,8 @@ export function pkText(pk, qa, qb, origin) {
   const l1 = pk.l1 || {};
   const l2 = pk.l2 || {};
   const lines = [`【${a.name}】vs【${b.name}】`];
-  lines.push(`${a.name} T ${Math.round(a.T)} · 前 ${Math.max(1, Math.round(100 - a.percentile))}%`);
-  lines.push(`${b.name} T ${Math.round(b.T)} · 前 ${Math.max(1, Math.round(100 - b.percentile))}%`);
+  lines.push(`${a.name} PR ${Math.round(a.T)} · 前 ${Math.max(1, Math.round(100 - a.percentile))}%`);
+  lines.push(`${b.name} PR ${Math.round(b.T)} · 前 ${Math.max(1, Math.round(100 - b.percentile))}%`);
   if (typeof l1.gap === 'number') {
     const lead = l1.gap >= 0 ? a.name : b.name;
     lines.push(`差值 ${Math.abs(Math.round(l1.gap))}，${lead} 更高；维度 ${l1.dimWinsA || 0} : ${l1.dimWinsB || 0}`);

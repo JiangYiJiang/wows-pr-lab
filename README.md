@@ -6,7 +6,7 @@
 
 | 想做什么 | 从哪里开始 |
 | --- | --- |
-| 看七维评分和单船详情 | [查询昵称](https://pr.wows-tool.top/)，再点船名 |
+| 看五维评分和单船详情 | [查询昵称](https://pr.wows-tool.top/)，再点船名 |
 | 比较两名玩家的共同船表现 | [玩家 PK](https://pr.wows-tool.top/pk) |
 | 查看资产构成或比较两个港口 | [港口估值](https://pr.wows-tool.top/valuation) · [估值 PK](https://pr.wows-tool.top/vpk) |
 | 在 QQ 查询 | [OneBot 与账号绑定](docs/onebot-deploy.md) |

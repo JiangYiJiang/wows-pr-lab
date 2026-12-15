@@ -8,9 +8,9 @@ import { palette } from '../app/cardui.js';
 import { Q, rainbow, playerCardSvg } from '../app/card.js';
 
 test('九档指标共用配色，静态估值显示单船和占比，最高档使用实底渐变',()=>{
-  assert.deepEqual([0,600,1000,1350,1600,1800,2000,2250,2500].map(Q.score),palette);
+  assert.deepEqual([0,600,900,1200,1600,1850,2100,2400,2800].map(Q.score),palette);
   assert.deepEqual(palette.map((_,i)=>rainbow(i/8)),palette);
-  const svg=playerCardSvg({player:{name:'Example'},score:{T:2500}});
+  const svg=playerCardSvg({player:{name:'Example'},score:{T:2800}});
   assert.match(svg,/fill="url\(#rb\)" opacity="1"/);
   assert.doesNotMatch(svg,/fill="undefined"/);
   const port=valuationCardSvg({summary:{total:100},ships:[
@@ -91,7 +91,7 @@ test('网站页面、元数据及权重错误响应', async t => {
   await t.test('百科不可用时保留已有评分，全部缺失时不生成分数', async t => {
     const localFetch = globalThis.fetch;
     const account = { account_id: 12345, nickname: 'MetaTest', statistics: { pvp: {} } };
-    const row = ship_id => ({ ship_id, pvp: { battles: 50, wins: 25 } });
+    const row = ship_id => ({ ship_id, pvp_solo:{battles:50,wins:25}, pvp: { battles: 50, wins: 25 } });
     let attempts = 0;
     t.mock.method(globalThis, 'fetch', async url => {
       const path = new URL(url).pathname;
@@ -174,9 +174,9 @@ test('单船支持中英文、多词、编号和亚服补充舰名，不误选�
     fetchShips:async(id,sid)=>({[id]:[{ship_id:sid,pvp,pvp_solo:pvp}]})};
   const player={id:123,name:'Alpha'};
   const r=await shipReport(player,'大和',deps);
-  assert.match(r.text,/七维对比/);
+  assert.match(r.text,/八项对比/);
   assert.equal(r.image.readUInt32BE(16),1280);
-  assert.match((await shipReport(player,'大和',{...deps,baseline:{}})).text,/暂不评分/);
+  assert.match((await shipReport(player,'大和',{...deps,fetchShips:async id=>({[id]:[{ship_id:4276041424,pvp}]})})).text,/暂不评分/);
   assert.match((await shipReport(player,'大和',{...deps,fetchShips:async()=>({123:[]})})).text,/没有可见/);
 });
 
@@ -259,4 +259,29 @@ test('百科批次部分返回、空条目、超时和后续恢复', async () =>
   assert.equal(await ensure([1, 2]), 1);
   assert.equal(calls, 2);
   assert.equal(meta[2].name, 'New');
+});
+
+test('PR 2.0 anchors, 35% win rate, mode isolation and unbounded tail',async()=>{
+  const {default:pr}=await import('../app/pr2.js');
+  const {model,scoreOf,scoreAccount}=pr;
+  model.score.forEach((s,i)=>assert.ok(Math.abs(scoreOf(s)-model.pr[i])<1e-6));
+  assert.ok(scoreOf(model.score.at(-1)+1)>3200);
+  assert.equal(scoreOf(-100),0);
+  for(const modes of Object.values(model.weights)) for(const [beta] of Object.values(modes)){
+    assert.ok(Math.abs(beta[0]-.35)<1e-6);
+    assert.ok(Math.abs(beta.reduce((a,b)=>a+b)-1)<1e-6);
+  }
+  const sid=4276041424;
+  const meta={[sid]:{type:'Battleship',tier:10}};
+  const stat={battles:100,wins:60,damage_dealt:1e7,frags:100,damage_scouting:0,
+    art_agro:0,torpedo_agro:0,survived_battles:45,battles_since_510:0};
+  const run=split=>scoreAccount({ships:[{sid,b:100,wins:60,dmg:1e7,frags:100,split}],meta});
+  assert.equal(run({rank_solo:stat}).T,null);
+  const solo=run({pvp_solo:stat});
+  assert.equal(solo.T,solo.ships[0].tShip);
+  assert.deepEqual(solo.mix,[1,0,0]);
+  assert.equal(solo.dims.scout,0);
+  const result=run({pvp_solo:stat,pvp_div2:stat,pvp_div3:stat});
+  result.mix.forEach((v,i)=>assert.ok(Math.abs(v-[.6,.25,.15][i])<1e-8));
+  assert.ok(Number.isFinite(result.T));
 });

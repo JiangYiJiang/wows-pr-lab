@@ -6,7 +6,9 @@ import metaLoader from '../app/shipmeta.js';
  * - 三层缓存：账号解析 1h / 原始战绩 10min / 最终结果 5min
  */
 import baselines from '../app/data/baselines.json';
-import calibration from '../app/data/calibration.json';
+
+import v2 from '../app/data/pr2.json';
+const calibration={...v2, sigma:Object.fromEntries(Object.entries(v2.weights).map(([type,m])=>[type,m[0][1]]))};
 import bundledShipMeta from '../app/data/shipmeta.json';
 import namesZh from '../app/data/names_zh_sg.json';
 import valuationData from '../app/data/valuation.json';
@@ -156,13 +158,13 @@ async function resolveAccount(q, env, origin) {
 
 /** 拉取原始战绩（与权重无关，可长期缓存） */
 async function fetchRaw(id, env, origin) {
-  const key = `raw:${id}`;
+  const key = `raw:pr2:${id}`;
   const cached = await cacheGet(origin, key);
   if (cached) return cached;
 
   const [info, st] = await Promise.all([
     api('account/info', { account_id: id }, env),
-    api('ships/stats', { account_id: id }, env),
+    api('ships/stats', { account_id: id, extra:'pvp_solo,pvp_div2,pvp_div3' }, env),
   ]);
 
   const account = info[id];
@@ -171,7 +173,7 @@ async function fetchRaw(id, env, origin) {
   const rows = (st[id] || []).map((s) => {
     const p = s.pvp || {};
     return {
-      sid: s.ship_id, b: p.battles || 0, dmg: p.damage_dealt || 0, frags: p.frags || 0,
+      split: s, sid: s.ship_id, b: p.battles || 0, dmg: p.damage_dealt || 0, frags: p.frags || 0,
       scout: p.damage_scouting || 0, pot: (p.art_agro || 0) + (p.torpedo_agro || 0),
       cap: p.capture_points || 0, surv: p.survived_battles || 0, wins: p.wins || 0,
       lastBattle: s.last_battle_time || 0,
@@ -229,7 +231,7 @@ async function queryPlayer(q, weights, env, ip, origin) {
     { ships: raw.rows, meta: shipMeta },
     { baseline: baselines, sigma: calibration.sigma, calibration, weights: weights || undefined },
   );
-  if (missing && !score.shipsCount) return { ok: false, error: '舰船资料暂不完整，无法计算评分，请稍后重试' };
+  if (!score.shipsCount) return { ok: false, error: '缺少有效分模式战绩，无法计算评分' };
 
   const info = raw.info;
   const pvp = info.statistics.pvp || {};
@@ -245,10 +247,10 @@ async function queryPlayer(q, weights, env, ip, origin) {
       },
     },
     score: {
-      T: score.T, percentile: score.percentile, ci: score.ci,
+      version:'2.0', mix:score.mix, T: score.T, percentile: score.percentile, ci: score.ci,
       battles: score.battles, shipsCount: score.shipsCount,
       zAcc: score.zAcc, dims: score.dims, classes: score.classes,
-      ships: score.ships, weights: weights || null,
+      ships: score.ships, weights: null,
     },
     params: {
       sigma: calibration.sigma, sampleSize: calibration.sampleSize,
@@ -263,7 +265,7 @@ async function queryPlayer(q, weights, env, ip, origin) {
 
 /** 单船详情：不额外调 WG（复用 raw 缓存），只是把这条船的数据摊开 */
 async function queryShip(q, sid, weights, env, ip, origin) {
-  const key = `ship:v3:${q.toLowerCase()}|${sid}|${weights ? JSON.stringify(weights) : 'default'}`;
+  const key = `ship:pr2:${q.toLowerCase()}|${sid}|${weights ? JSON.stringify(weights) : 'default'}`;
   const hitShip = await cacheGet(origin, key);
   if (hitShip) return hitShip;
 
@@ -283,19 +285,11 @@ async function queryShip(q, sid, weights, env, ip, origin) {
   const meta = shipMeta[sid];
   if (!meta) return { ok: false, error: '该舰船资料暂不可用，请稍后重试' };
 
-  const base = findBaseline(baselines, meta);
-  if (!base) {
-    return {
-      ok: false,
-      error: `该舰船暂无全服基准数据（${meta.zh || meta.name}），无法计算评分`,
-      ship: { sid, name: meta.name, zh: meta.zh, tier: meta.tier },
-    };
-  }
-
   const detail = buildShipDetail({
-    row, rows: raw.rows, meta, base,
+    row, rows: raw.rows, meta,
     allMeta: shipMeta, baselines, sigma: calibration.sigma, weights: weights || undefined,
   });
+  if (!detail) return {ok:false,error:'分模式样本不足，暂不评分'};
 
   const payload = {
     ok: true,
@@ -310,7 +304,7 @@ async function queryShip(q, sid, weights, env, ip, origin) {
 
 /** PK：并行拉两人（复用 player 缓存），再交给 pkcompare 做对比 */
 async function queryPk(qa, qb, weights, env, ip, origin) {
-  const key = `pk:v1:${qa.toLowerCase()}|${qb.toLowerCase()}|${weights ? JSON.stringify(weights) : 'default'}`;
+  const key = `pk:pr2:${qa.toLowerCase()}|${qb.toLowerCase()}|${weights ? JSON.stringify(weights) : 'default'}`;
   const hitPk = await cacheGet(origin, key);
   if (hitPk) return hitPk;
 
@@ -632,7 +626,7 @@ export default {
           n: calibration.sampleSize, mode: calibration.mode || 'parametric',
           scaleZ: calibration.scaleZ || null, generatedAt: calibration.generatedAt,
           stats: calibration.stats, version: calibration.version,
-          anchors: calibration.anchors || null,
+          anchors: calibration.pr,
         },
         dist: calibration.dist || null,
       });

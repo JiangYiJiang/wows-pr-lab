@@ -31,7 +31,7 @@ export function dailyCard(key,{rows,missing,trend}) {
     ['总场次',format(battles),rainbow(battles/(trend?350:50))],
     ['平均胜率',pct(wins,battles),battles?Q.wr(wins/battles*100):C.dim],
     ['平均场均',battles?format(damage):'—',battles?dmgColor(damage):C.dim],
-    ['平均PR',prText(avgPR),prColor(avgPR)],
+    ['平均PR（估）',prText(avgPR),prColor(avgPR)],
   ];
   summary.forEach(([label,value,color],i)=>{
     const x=48+i*298;
@@ -44,7 +44,7 @@ export function dailyCard(key,{rows,missing,trend}) {
     title(y,trend?'本周高光':'今日高光');
     const awards=[
       ['最高胜率',p=>p.total[1]/p.total[0],v=>pct(v,1),v=>Q.wr(v*100)],
-      ['最高PR',p=>p.pr,prText,prColor],
+      ['最高PR（估）',p=>p.pr,prText,prColor],
       ['最高场均',p=>p.total[2]/p.total[0],v=>format(Math.round(v)),dmgColor],
     ];
     if (trend) awards.push(['最多场次',p=>p.total[0],format,n=>rainbow(n/105)]);
@@ -79,14 +79,15 @@ export function dailyCard(key,{rows,missing,trend}) {
   if (trend) {
     y+=70;
     title(y,'七日走势');
-    const series=[['pr','每日平均 PR',C.cyan,3000],['wr','每日平均胜率',C.gold,100]];
+    const axisMax=Math.max(3000,Math.ceil(Math.max(...trend.map(v=>v.pr||0))/500)*500);
+    const series=[['pr','每日平均 PR',C.cyan,axisMax],['wr','每日平均胜率',C.gold,100]];
     const x=i=>192+i*150;
     const top=y+80;
     rect(48,y+32,1184,490,C.card);
     for(let i=0;i<=5;i++) {
       const level=top+i*54;
       body.push(`<path d="M170 ${level}H1112" stroke="${C.line}" stroke-width="2"/>`);
-      text(148,level+9,3000-i*600,24,C.cyan,'end');
+      text(148,level+9,axisMax-i*axisMax/5,24,C.cyan,'end');
       text(1132,level+9,(100-i*20)+'%',24,C.gold);
     }
     trend.forEach(({key},i)=>{

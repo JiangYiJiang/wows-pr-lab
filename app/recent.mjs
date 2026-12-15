@@ -18,13 +18,19 @@ const zero = () => fields.map(() => 0);
 
 export function snapshot(ships, time) {
   if (!Array.isArray(ships) || !ships.length) throw Error('未找到公开战绩，请检查账号可见性。');
-  const rows = {}, scoring={};
+  const rows = {}, scoring={}, modeStats={};
   for (const ship of ships) {
     if (!Number.isInteger(ship.ship_id) || rows[ship.ship_id]) throw Error(invalid);
     rows[ship.ship_id] = modes.map(m => {
       const v = fields.map(k => ship[m]?.[k]);
       if (v.some(x => !Number.isSafeInteger(x) || x < 0) || v[1] > v[0] || v[5] > v[0]) throw Error(invalid);
       return v;
+    });
+    modeStats[ship.ship_id]=modes.slice(1,4).map(key=>{
+      const v=ship[key];
+      return [v.damage_scouting,v.art_agro+v.torpedo_agro,v.capture_points,
+        v.team_capture_points,v.dropped_capture_points,v.team_dropped_capture_points,
+        v.battles_since_510].map(x=>Number.isSafeInteger(x)?x:null);
     });
     const [all,a,b,c] = rows[ship.ship_id];
     scoring[ship.ship_id]=[ship.pvp,ship.rank_solo].map(v=>[
@@ -35,7 +41,7 @@ export function snapshot(ships, time) {
     // WG 部分历史击杀数与分组之和不同，只核对场次、胜场与伤害。
     if ([0,1,2].some(i => all[i] !== a[i]+b[i]+c[i])) throw Error(invalid);
   }
-  return { time, rows, scoring };
+  return { time, rows, scoring, modeStats };
 }
 
 export function difference(start, end, rank) {

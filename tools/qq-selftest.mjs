@@ -89,7 +89,7 @@ const PLAYER = {
   player: { id: 2029861378, name: 'JiangYi_HuaiXi' },
   score: {
     T: 1989, percentile: 85.69, battles: 6632, shipsCount: 407,
-    dims: { wr: 0.199, dmg: 0.531, frags: 0.294, scout: 0.388, cap: -1.023, pot: 0.556, surv: -0.065 },
+    dims: { wr: 0.199, dmg: 0.531, frags: 0.294, scout: 0.388, control: -1.023, output: 0.41, pressure: 0.2, pot: 0.556, surv: -0.065 },
   },
 };
 const VALUATION = {
@@ -174,7 +174,7 @@ async function fire(content, depsOverride) {
   check('带 msg_id 与 msg_seq', r.send.body.msg_id === 'ROBOT1.0_test_msg' && r.send.body.msg_seq === 1);
   check('Authorization 头是 QQBot', String(r.send.headers.Authorization).startsWith('QQBot FAKE_TOKEN'));
   console.log('--- /pr 输出 ---\n' + r.send.body.content + '\n----------------');
-  check('/pr 含 T 分与七维', /T 1989/.test(r.send.body.content) && /占点 -1\.02/.test(r.send.body.content), r.send.body.content);
+  check('/pr 含 T 分与五维', /PR 1989/.test(r.send.body.content) && /控场 -1\.02/.test(r.send.body.content), r.send.body.content);
   check('/pr 带网页链接', r.send.body.content.includes('pr.wows-tool.top/?q=JiangYi_HuaiXi'));
 }
 
@@ -193,7 +193,7 @@ async function fire(content, depsOverride) {
 
 {
   const r = await fire('JiangYi_HuaiXi'); // 不带指令，默认查 PR
-  check('裸昵称默认走 /pr', r.send.body.content.includes('T 1989'), r.send.body.content);
+  check('裸昵称默认走 /pr', r.send.body.content.includes('PR 1989'), r.send.body.content);
 }
 
 {

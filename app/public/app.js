@@ -5,10 +5,7 @@ const out = $('#out');
 const input = $('#q');
 const btn = $('#go');
 
-const DIMS = [
-  ['wr', '胜率'], ['dmg', '伤害'], ['frags', '击杀'], ['scout', '侦察'],
-  ['cap', '占点'], ['pot', '抗伤'], ['surv', '存活'],
-];
+const DIMS = [['wr','取胜'],['output','输出'],['scout','情报'],['pressure','承压'],['control','控场']];
 const CLASSES = [
   ['Battleship', '战列舰'], ['Cruiser', '巡洋舰'], ['Destroyer', '驱逐舰'],
   ['AirCarrier', '航母'], ['Submarine', '潜艇'],
@@ -16,13 +13,13 @@ const CLASSES = [
 const CLASS_NAME = Object.fromEntries(CLASSES);
 
 const BANDS = [
-  [2500, '战舰仙人', '#d946ef'],
-  [2250, '神佬水平', '#7c3aed'],
-  [2000, '大佬水平', '#a855f7'],
-  [1800, '非常好', '#3b82f6'],
-  [1600, '很好', '#16a34a'],
-  [1350, '好', '#4ade80'],
-  [1000, '平均水平', '#eab308'],
+  [2800, '战舰仙人', '#d946ef'],
+  [2400, '顶尖', '#7c3aed'],
+  [2100, '卓越', '#a855f7'],
+  [1850, '优秀', '#3b82f6'],
+  [1600, '良好', '#16a34a'],
+  [1200, '平均水平', '#4ade80'],
+  [900, '普通', '#eab308'],
   [600, '低于平均', '#f97316'],
   [-999, '还需努力', '#ef4444'],
 ];
@@ -113,7 +110,7 @@ function render(d) {
       <div class="gauge">
         <div class="T" style="color:${band[2]}">${fmt(s.T)}</div>
         <div class="band" style="color:${band[2]};background:${band[2]}1f">${band[1]}</div>
-        <div class="sub">超过 ${s.percentile}% 的玩家</div>
+        <div class="sub">约超过 ${s.percentile}% 的参考玩家</div>
       </div>
       <div class="who">
         <h2>${escapeHtml(p.name)}</h2>
@@ -141,7 +138,7 @@ function render(d) {
   </div>
 
   <div class="card">
-    <div class="sec-title">七维表现</div>
+    <div class="sec-title">五维表现</div>
     <div class="dims">${dims}</div>
   </div>
 
@@ -152,7 +149,7 @@ function render(d) {
 
   <div class="card" id="shipcard">
     <div class="shipbar">
-      <div class="sec-title" style="margin:0">全部舰船</div>
+      <div class="sec-title" style="margin:0">已评分舰船</div>
       <div class="sorts">
         <select id="tierFilter" class="tiersel" title="按等级筛选"></select>
         <select id="classFilter" class="tiersel" title="按舰种筛选"></select>
@@ -162,7 +159,7 @@ function render(d) {
       </div>
     </div>
     <table>
-      <thead><tr><th>舰船</th><th>场次</th><th>收缩权重</th><th>综合比值 C</th><th>单船分</th></tr></thead>
+      <thead><tr><th>舰船</th><th>场次</th><th>场次参考</th><th>综合比值 C</th><th>单船估分</th></tr></thead>
       <tbody id="shipBody"></tbody>
     </table>
     <div class="pager" id="shipPager"></div>
@@ -172,12 +169,10 @@ function render(d) {
     <details>
       <summary>分数怎么算的？</summary>
       <div class="inner">
-        1. 每艘船、每个维度算 <code>z = clip(ln(实际/基准) / σ, −3, 3)</code>；σ 为设定的经验常数：
-        ${DIMS.map(([k]) => `<code>${k}=${d.params.sigma[k].toFixed(3)}</code>`).join(' ')}<br>
-        2. 按舰种权重加权成综合比值 <code>C</code>；<br>
-        3. 小样本收缩 <code>C' = C × n/(n+30)</code>，1 场的新船只按 3.2% 权重计入；<br>
-        4. 按场次加权成账号原始分 <code>Z</code>；<br>
-        5. 用经验分布做映射（1500 = 全服中位，500 = 1 个标准差）：<code>T = 1500 + 500·(C + 0.084) / 0.244</code>。<br>
+        PR 2.0 使用亚服同船、同模式样本。胜率占 35%，余下七项按舰种拟合。<br>
+        单野、双排、三排按 60 / 25 / 15 和场次可信度融合。排位不计入。<br>
+        你的实际权重为 ${(s.mix||[]).map(v=>(100*v).toFixed(1)+'%').join(' / ')}。<br>
+        参考样本中位数 1400，前 0.5% 从 2800 起。单船及分组 PR 暂用账号曲线估算。
       </div>
     </details>
   </div>`;
@@ -191,17 +186,17 @@ function render(d) {
 /* ---------- 分布曲线 ---------- */
 function distChart(T) {
   const W = 1000, H = 260, PADL = 46, PADR = 16, PADT = 34, PADB = 34;
-  const lo = 0, hi = 3000;
+  const lo = 0, hi = Math.max(5000,Math.ceil(T/500)*500);
   const x = (v) => PADL + ((v - lo) / (hi - lo)) * (W - PADL - PADR);
   const y = (d) => PADT + (1 - d) * (H - PADT - PADB);
 
-  // 实况分布：由 wowsdb 公开档位拟合出的密度曲线（不再是假设正态）
+  // 实况分布：由 PR 2.0 样本拟合的密度曲线（不再是假设正态）
   let curve;
   if (DIST && Array.isArray(DIST.t) && DIST.t.length > 10) {
     curve = DIST.t.map((t, i) => [t, DIST.f[i]]);
   } else {
     curve = [];
-    for (let v = lo; v <= hi; v += 10) curve.push([v, Math.exp(-0.5 * Math.pow((v - 1500) / 500, 2))]);
+    for (let v = lo; v <= hi; v += 10) curve.push([v, Math.exp(-0.5 * Math.pow((v - 1400) / 500, 2))]);
   }
   // 曲线两端补到坐标轴边沿，避免悬空
   if (curve[0][0] > lo) curve.unshift([lo, 0]);
@@ -229,15 +224,15 @@ function distChart(T) {
       + ` L${pts[pts.length - 1][0].toFixed(1)},${y(0).toFixed(1)} Z`
     : '';
 
-  const ticks = [0, 500, 1000, 1500, 2000, 2500, 3000].map((v) => {
+  const ticks = [0, 700, 1400, 2100, 2800, 3500, 4200, hi].map((v) => {
     const px = x(v);
-    const label = v === 1500 ? '1500 中位' : String(v);
+    const label = v === 1400 ? '1400 中位' : String(v);
     return `<line x1="${px.toFixed(1)}" y1="${H - PADB}" x2="${px.toFixed(1)}" y2="${H - PADB + 5}" stroke="rgba(255,255,255,.25)" />
       <text x="${px.toFixed(1)}" y="${H - PADB + 20}" fill="#65748c" font-size="11" text-anchor="middle">${label}</text>`;
   }).join('');
 
-  const guide = Math.abs(T - 1500) > 1
-    ? `<line x1="${x(1500)}" y1="${PADT}" x2="${x(1500)}" y2="${H - PADB}" stroke="rgba(255,255,255,.18)" stroke-dasharray="4 4" />`
+  const guide = Math.abs(T - 1400) > 1
+    ? `<line x1="${x(1400)}" y1="${PADT}" x2="${x(1400)}" y2="${H - PADB}" stroke="rgba(255,255,255,.18)" stroke-dasharray="4 4" />`
     : '';
 
   return `<svg viewBox="0 0 ${W} ${H}" class="dist" preserveAspectRatio="none">
@@ -366,7 +361,7 @@ function drawShips() {
 
   const rows = slice.map((sh) => {
     const b = bandOf(sh.tShip);
-    const shrink = (sh.battles / (sh.battles + 30) * 100).toFixed(0);
+    const shrink = (Math.sqrt(sh.battles / (sh.battles + 100)) * 100).toFixed(0);
     const href = `/ship.html?q=${encodeURIComponent(CURRENT_Q)}&sid=${sh.sid}`;
     return `<tr data-href="${escapeHtml(href)}" title="查看 ${escapeHtml(sh.name)} 的详细数据">
       <td><a class="shiplink" href="${escapeHtml(href)}" target="_blank" rel="noopener"><span class="tier">${sh.tier}</span>${escapeHtml(sh.name)}<span class="ext">↗</span></a></td>

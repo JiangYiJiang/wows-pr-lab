@@ -7,14 +7,14 @@ import {scoreAccount} from '../app/scorer.js';
 import {dailyCard} from '../app/dailycard.mjs';
 import {renderPng} from '../app/card.js';
 
-test('日报按单船累计差值复用旧评分，旧快照缺字段时不打分',()=>{
-  const meta={1:{type:'Cruiser',slug:'test',tier:10}};
+test('日报按单船累计差值使用新版估算，旧快照缺字段时不打分',()=>{
+  const meta={4276041424:{type:'Cruiser',slug:'test',tier:10}};
   const refs={sigma:{},calibration:{sortedZ:[-1,0,1]},baseline:{test:{
     dmg:70000,wr:50,scout:5000,pot:1000000,cap:2,frags:1,surv:40}}};
-  const a={rows:{1:[[4]]},scoring:{1:[[20000,3000000,5]]}};
-  const b={scoring:{1:[[32000,5000000,9]]}};
-  const list=[['1',[2,1,140000,2,2500,1]]];
-  const expected=scoreAccount({meta,ships:[{sid:1,b:2,wins:1,dmg:140000,frags:2,xp:2500,surv:1,
+  const a={rows:{4276041424:[[4]]},scoring:{4276041424:[[20000,3000000,5]]}};
+  const b={scoring:{4276041424:[[32000,5000000,9]]}};
+  const list=[['4276041424',[2,1,140000,2,2500,1]]];
+  const expected=scoreAccount({meta,ships:[{sid:4276041424,b:2,wins:1,dmg:140000,frags:2,xp:2500,surv:1,
     scout:12000,pot:2000000,cap:4}]},refs);
   assert.equal(dailyPR(a,b,list,[],meta,refs),expected.T);
   assert.equal(dailyPR({},b,list,[],meta,refs),null);

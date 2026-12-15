@@ -10,13 +10,13 @@ const fmt = (n, d = 0) => Number(n).toLocaleString('en-US', { minimumFractionDig
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const BANDS = [
-  [2500, '战舰仙人', '#d946ef'],
-  [2250, '神佬水平', '#7c3aed'],
-  [2000, '大佬水平', '#a855f7'],
-  [1800, '非常好', '#3b82f6'],
-  [1600, '很好', '#16a34a'],
-  [1350, '好', '#4ade80'],
-  [1000, '平均水平', '#eab308'],
+  [2800, '战舰仙人', '#d946ef'],
+  [2400, '顶尖', '#7c3aed'],
+  [2100, '卓越', '#a855f7'],
+  [1850, '优秀', '#3b82f6'],
+  [1600, '良好', '#16a34a'],
+  [1200, '平均水平', '#4ade80'],
+  [900, '普通', '#eab308'],
   [600, '低于平均', '#f97316'],
   [-999, '还需努力', '#ef4444'],
 ];
@@ -173,7 +173,7 @@ function dimsCard(l1, a, b) {
   }).join('');
 
   return `<div class="card">
-    <div class="sec-title">七维对比</div>
+    <div class="sec-title">五维对比</div>
     <div class="dimhead"><span>${esc(a.name)}</span><span>持平</span><span>${esc(b.name)}</span></div>
     <div class="dimduels">${rows}</div>
   </div>`;
@@ -241,7 +241,7 @@ function howCard(d) {
       <summary>这个胜负是怎么算的？</summary>
       <div class="inner">
         1. 只取两人都打过、且都有全服基准的舰船，共 <code>${l2.commonCount}</code> 艘；<br>
-        2. 每艘船算 <code>ΔC = C_A − C_B</code>（C 是该船七维 z 的舰种加权和，同船同基准）；<br>
+        2. 每艘船算 <code>ΔC = C_A − C_B</code>（C 是该船的分模式综合实力值，同船同基准）；<br>
         3. 权重 <code>w = n·n/(n+30)</code>，<code>n = min(场次_A, 场次_B)</code>，场次悬殊时按少的一方算；<br>
         4. 加权优势 <code>Σ(w·ΔC)/Σw</code>，再除以单船 C 的离散度 <code>σ=${l2 ? d.params.shipSd : 0.72}</code> 得到标准差分；<br>
         5. 逐船判胜，加权得到胜场比；标准差分 &lt;0.15 记势均力敌，&gt;0.8 记压倒性优势。<br>

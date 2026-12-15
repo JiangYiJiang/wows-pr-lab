@@ -50,13 +50,13 @@ function num(v, d = 0) {
 }
 
 const TIERS = [
-  { min: 2500, zh: '战舰仙人', color: ui.palette[8], rainbow: true },
-  { min: 2250, zh: '神佬水平', color: ui.palette[7] },
-  { min: 2000, zh: '大佬水平', color: ui.palette[6] },
-  { min: 1800, zh: '非常好', color: ui.palette[5] },
-  { min: 1600, zh: '很好', color: ui.palette[4] },
-  { min: 1350, zh: '好', color: ui.palette[3] },
-  { min: 1000, zh: '平均水平', color: ui.palette[2] },
+  { min: 2800, zh: '战舰仙人', color: ui.palette[8], rainbow: true },
+  { min: 2400, zh: '顶尖', color: ui.palette[7] },
+  { min: 2100, zh: '卓越', color: ui.palette[6] },
+  { min: 1850, zh: '优秀', color: ui.palette[5] },
+  { min: 1600, zh: '良好', color: ui.palette[4] },
+  { min: 1200, zh: '平均水平', color: ui.palette[3] },
+  { min: 900, zh: '普通', color: ui.palette[2] },
   { min: 600, zh: '低于平均', color: ui.palette[1] },
   { min: 0, zh: '还需努力', color: ui.palette[0] },
 ];
@@ -74,8 +74,8 @@ function tierOf(T) {
 /** 距离下一评级：返回 {text, next} */
 function nextTier(T) {
   const v = Number(T || 0);
-  const up = [600, 1000, 1350, 1600, 1800, 2000, 2250, 2500].find((x) => x > v);
-  if (!up) return { text: `超过最高评级 +${Math.round(v - 2500)}`, gap: 0 };
+  const up = [600, 900, 1200, 1600, 1850, 2100, 2400, 2800].find((x) => x > v);
+  if (!up) return { text: `超过最高评级 +${Math.round(v - 2800)}`, gap: 0 };
   return { text: `距离下一评级 +${Math.round(up - v)}`, gap: up - v };
 }
 
@@ -99,7 +99,7 @@ const Q = {
   battles: (b) => rainbow((Math.log10(Math.max(1, Number(b) || 1) + 1) - 1.0) / 2.6),
   // 评分：直接取档位色，和评级条同一套尺度
   score: T => tierPaint(tierOf(T)),
-  // 七维 z：-0.9σ 红 → +0.6σ 紫
+  // 五维 z：-0.9σ 红 → +0.6σ 紫
   z: (z) => rainbow((Number(z || 0) + 0.9) / 1.5),
   // 胜率：42% 红 → 62% 紫
   wr: (w) => rainbow((Number(w) - 42) / 20),
@@ -179,7 +179,7 @@ function byTier(ships) {
     .map((a) => ({
       tier: a.tier,
       battles: a.battles,
-      T: a.battles ? Math.max(0, Math.min(3000, scoreOf(a.zs / a.battles))) : null,
+      T: a.battles ? scoreOf(a.zs / a.battles) : null,
       winrate: (a.wins / a.battles) * 100,
       avgDamage: a.dmg / a.battles,
       avgFrags: a.frags / a.battles,
@@ -195,7 +195,8 @@ function distChart(dist, T, x0, y0, w, h) {
   if (!Array.isArray(ts) || !Array.isArray(fs) || ts.length < 2) return { svg: '', height: 0 };
 
   const maxF = Math.max(...fs) || 1;
-  const X = (v) => x0 + (Math.max(0, Math.min(3000, v)) / 3000) * w;
+  const hi=Math.max(5000,Math.ceil(T/500)*500);
+  const X = (v) => x0 + (Math.max(0, Math.min(hi, v)) / hi) * w;
   const Y = (v) => y0 + h - (v / maxF) * h * 0.9;
   const base = y0 + h;
 
@@ -220,14 +221,14 @@ function distChart(dist, T, x0, y0, w, h) {
   const out = [];
   out.push(`<defs><clipPath id="tail"><rect x="${px.toFixed(1)}" y="${y0 - 6}" width="${Math.max(0, x0 + w - px).toFixed(1)}" height="${h + 12}"/></clipPath></defs>`);
   // 网格
-  for (let v = 0; v <= 3000; v += 500) {
+  for (let v = 0; v <= hi; v += 500) {
     out.push(`<line x1="${X(v).toFixed(1)}" y1="${base}" x2="${X(v).toFixed(1)}" y2="${base + 5}" stroke="${C.line}"/>`);
     out.push(`<text x="${X(v).toFixed(1)}" y="${base + 21}" fill="${C.dim2}" font-size="11.5" text-anchor="middle">${v}</text>`);
   }
   out.push(`<line x1="${x0}" y1="${base}" x2="${x0 + w}" y2="${base}" stroke="${C.line}"/>`);
   // 中位线
-  out.push(`<line x1="${X(1500).toFixed(1)}" y1="${y0 - 2}" x2="${X(1500).toFixed(1)}" y2="${base}" stroke="rgba(255,255,255,0.16)" stroke-dasharray="3 4"/>`);
-  out.push(`<text x="${X(1500).toFixed(1)}" y="${y0 - 10}" fill="${C.dim2}" font-size="11.5" text-anchor="middle">1500 中位</text>`);
+  out.push(`<line x1="${X(1400).toFixed(1)}" y1="${y0 - 2}" x2="${X(1400).toFixed(1)}" y2="${base}" stroke="rgba(255,255,255,0.16)" stroke-dasharray="3 4"/>`);
+  out.push(`<text x="${X(1400).toFixed(1)}" y="${y0 - 10}" fill="${C.dim2}" font-size="11.5" text-anchor="middle">1400 中位</text>`);
   out.push(`<text x="${x0}" y="${y0 - 10}" fill="${C.dim2}" font-size="11.5">玩家人数</text>`);
 
   out.push(`<g opacity="0.16"><path d="${area}" fill="url(#rb)"/></g>`);
@@ -295,7 +296,7 @@ function playerCardSvg(p, opt = {}) {
   const bandInk=t.rainbow ? C.bg1 : tPaint;
   const tagW = 92 + t.zh.length * 26;
   body.push(`<text x="${padX + tagW}" y="${y + 38}" fill="${t.rainbow ? C.bg1 : C.dim}" font-size="13.5">${esc(nt.text)}</text>`);
-  body.push(`<text x="${W - padX - 150}" y="${y + 38}" fill="${t.rainbow ? C.bg1 : C.dim}" font-size="13">PR</text>`);
+  body.push(`<text x="${W - padX - 150}" y="${y + 38}" fill="${t.rainbow ? C.bg1 : C.dim}" font-size="13">PR 2.0</text>`);
   body.push(`<text x="${W - padX - 16}" y="${y + 42}" fill="${bandInk}" font-size="30" font-weight="700" text-anchor="end">${num(T)}</text>`);
 
   // ── KPI ──────────────────────────────────────────────────
@@ -316,6 +317,17 @@ function playerCardSvg(p, opt = {}) {
     body.push(`<text x="${x + 18}" y="${y + 46}" fill="${col}" font-size="26" font-weight="700">${v}</text>`);
   });
   y += 74;
+  if (s.dims) {
+    const abilities={wr:'取胜',output:'输出',scout:'情报',pressure:'承压',control:'控场'};
+    Object.entries(abilities).forEach(([key,label],i)=>{
+      const value=s.dims[key];
+      if (!Number.isFinite(value)) return;
+      const x=padX+i*(W-2*padX)/5;
+      body.push(`<text x="${x+12}" y="${y+25}" fill="${C.dim}" font-size="19">${label}</text>
+        <text x="${x+78}" y="${y+25}" fill="${Q.z(value)}" font-size="22" font-weight="700">${value>=0?'+':''}${value.toFixed(2)}</text>`);
+    });
+    y+=48;
+  }
 
   // ── 船只数据（按舰种）──────────────────────────────────────
   y += 34;

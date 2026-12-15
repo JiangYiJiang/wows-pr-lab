@@ -12,10 +12,8 @@ const { DIMS, SHRINK_K, SCORE_SD } = require('./scorer');
 // 单船 C 的实测离散度：300 账号探针，n≥30 的 150 艘船，IQR/1.349 口径的中位数 0.722
 const SHIP_SD = 0.72;
 
-const DIM_ORDER = ['wr', 'dmg', 'frags', 'scout', 'pot', 'cap', 'surv'];
-const DIM_LABEL = {
-  wr: '胜率', dmg: '伤害', frags: '击杀', scout: '侦察', pot: '抗伤', cap: '占点', surv: '存活',
-};
+const DIM_LABEL={wr:'取胜',output:'输出',scout:'情报',pressure:'承压',control:'控场'};
+const DIM_ORDER=Object.keys(DIM_LABEL);
 const CLASS_NAME = {
   Battleship: '战列舰', Cruiser: '巡洋舰', Destroyer: '驱逐舰',
   AirCarrier: '航母', Submarine: '潜艇',
