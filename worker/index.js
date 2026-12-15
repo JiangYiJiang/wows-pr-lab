@@ -212,7 +212,7 @@ async function queryPlayer(q, weights, env, ip, origin) {
   if (!/^[\x21-\x7E]+$/.test(q)) {
     return { ok: false, error: '昵称只包含英文、数字和符号，不支持中文或空格' };
   }
-  const pKey = `pl:v2:${q.toLowerCase()}|${weights ? JSON.stringify(weights) : 'default'}`;
+  const pKey = `pl:pr2:${q.toLowerCase()}|${weights ? JSON.stringify(weights) : 'default'}`;
   const hitPayload = await cacheGet(origin, pKey);
   if (hitPayload) return hitPayload;
 
