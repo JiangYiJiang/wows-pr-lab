@@ -4,7 +4,7 @@
  * 输入：该玩家这艘船的原始 pvp 数据 + 全服同船基准
  * 输出：单船评分、八项标准分、详细数据
  */
-const {single,keys}=require('./pr2');
+const {shipResults,keys}=require('./pr3');
 
 const DIM_META = {
   capture:{label:'占领占比',digits:2,suffix:'%'},
@@ -55,11 +55,12 @@ function actualOf(row, key) {
  *  sigma, weights
  */
 function buildShipDetail({ row, rows = [], meta, base, allMeta = {}, baselines = {}, sigma, weights }) {
-  const result=single(row,meta);
+  const byShip=shipResults([...rows.filter(r=>String(r.sid)!==String(row.sid)),row],{...allMeta,[row.sid]:meta});
+  const result=byShip.get(String(row.sid));
   if (!result) return null;
   const {C,z}=result;
-  const scores=rows.map(r=>single(r,allMeta[r.sid])).filter(Boolean);
-  const total=scores.length, rank=1+scores.filter(r=>r.C>C+1e-9).length;
+  const scores=[...byShip.values()];
+  const total=scores.length, rank=1+scores.filter(r=>r.pr>result.pr+1e-9).length;
   const dims=keys.map((key,i)=>({
     key,label:DIM_META[key].label,z:z[key],weight:+(result.weights[i]*100).toFixed(1)
   }));
@@ -106,7 +107,7 @@ function buildShipDetail({ row, rows = [], meta, base, allMeta = {}, baselines =
     fleet: { rank, total },
     score: {
       C, tShip: result.T,
-      shrink: Math.sqrt(b / (b + 100)), battles: b,
+      shrink: .75+.25*result.t, battles: b,
     },
     dims,
     stats,

@@ -93,7 +93,7 @@ function render(d) {
       <div class="gauge">
         <div class="T${band === BANDS[0] ? " pr-spectrum" : ""}" style="color:${band[2]}">${fmt(sc.tShip)}</div>
         <div class="band${band === BANDS[0] ? " pr-spectrum" : ""}" style="color:${band[2]};background:${band[2]}1f">${band[1]}</div>
-        <div class="sub">PR 2.0 · 单船估算</div>
+        <div class="sub">PR 3.0 · 单船估算</div>
       </div>
       <div class="who">
         <div class="kpis">
@@ -140,8 +140,8 @@ function render(d) {
       <summary>这页的数字怎么来的？</summary>
       <div class="inner">
         1. 数据来自 Wargaming 官方 API 的 <code>ships/stats</code>（随机战），即该玩家这艘船的全部历史累计。<br>
-        2. 随机战按单野、双排、三排分开计算。胜率占 35%，其余指标按舰种拟合。<br>
-        3. 单船借用账号分位曲线估算，场次少时仅供参考。
+        2. 随机战按单野、双排、三排分开计算。胜率占 25%，其余指标按舰种拟合。<br>
+        3. 单船按场次动态校准，80 场起使用成熟曲线。
       </div>
     </details>
   </div>`;

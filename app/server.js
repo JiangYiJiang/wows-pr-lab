@@ -96,7 +96,7 @@ const DATA = path.join(__dirname, 'data');
 const PUBLIC = path.join(__dirname, 'public');
 
 const baseline = JSON.parse(fs.readFileSync(path.join(DATA, 'baselines.json'), 'utf8'));
-const calibration = require('./data/pr2.json');
+const calibration = require('./data/pr3.json');
 const sigma = Object.fromEntries(Object.entries(calibration.weights).map(([type,m])=>[type,m[0][1]]));
 const shipMetaPath = path.join(DATA, 'shipmeta.json');
 const shipMeta = fs.existsSync(shipMetaPath) ? JSON.parse(fs.readFileSync(shipMetaPath, 'utf8')) : {};
@@ -385,7 +385,7 @@ async function fetchRaw(id) {
     throw err;
   }
   const info = (infoMap && infoMap[id]) || null;
-  // 分模式数据用于 PR 2.0。
+  // 分模式数据用于 PR 3.0。
   const rows = (((st && st[id]) || [])).map((s) => {
     const p = s.pvp || {};
     return {
@@ -472,7 +472,7 @@ async function computePlayer(q, weights) {
       },
     },
     score: {
-      version:'2.0', mix:score.mix, T: score.T, percentile: score.percentile, ci: score.ci,
+      version:calibration.version, mix:score.mix, T: score.T, percentile: score.percentile, ci: score.ci,
       battles: score.battles, shipsCount: score.shipsCount,
       zAcc: score.zAcc, dims: score.dims, classes: score.classes, tiers: score.tiers,
       ships: score.ships,
@@ -565,7 +565,7 @@ async function queryShip(q, sid, weights, ip) {
     row, rows: raw.rows, meta,
     allMeta: shipMeta, baselines: baseline, sigma, weights: weights || undefined,
   });
-  if (!detail) return {ok:false,error:'分模式样本不足，暂不评分'};
+  if (!detail) return {ok:false,error:'单船样本不足，暂不评分'};
 
   const payload = {
     ok: true,
@@ -1040,7 +1040,7 @@ const server = http.createServer(async (req, res) => {
         shipReport: (player,name) => require('./shipbot').shipReport(player,name,{
           lookup,shipMeta,baseline,sigma,
           fetchShips: (id,sid) => capped(api('ships/stats',{
-            account_id:id,ship_id:sid,extra:'pvp_solo,pvp_div2,pvp_div3',
+            account_id:id,extra:'pvp_solo,pvp_div2,pvp_div3',
           },0),20000),
         }),
         recent: async args => (await loadRecent()).query(args),

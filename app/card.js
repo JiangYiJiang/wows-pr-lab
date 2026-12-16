@@ -296,7 +296,7 @@ function playerCardSvg(p, opt = {}) {
   const bandInk=t.rainbow ? C.bg1 : tPaint;
   const tagW = 92 + t.zh.length * 26;
   body.push(`<text x="${padX + tagW}" y="${y + 38}" fill="${t.rainbow ? C.bg1 : C.dim}" font-size="13.5">${esc(nt.text)}</text>`);
-  body.push(`<text x="${W - padX - 150}" y="${y + 38}" fill="${t.rainbow ? C.bg1 : C.dim}" font-size="13">PR 2.0</text>`);
+  body.push(`<text x="${W - padX - 150}" y="${y + 38}" fill="${t.rainbow ? C.bg1 : C.dim}" font-size="13">PR 3.0</text>`);
   body.push(`<text x="${W - padX - 16}" y="${y + 42}" fill="${bandInk}" font-size="30" font-weight="700" text-anchor="end">${num(T)}</text>`);
 
   // ── KPI ──────────────────────────────────────────────────

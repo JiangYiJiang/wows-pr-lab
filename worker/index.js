@@ -7,8 +7,8 @@ import metaLoader from '../app/shipmeta.js';
  */
 import baselines from '../app/data/baselines.json';
 
-import v2 from '../app/data/pr2.json';
-const calibration={...v2, sigma:Object.fromEntries(Object.entries(v2.weights).map(([type,m])=>[type,m[0][1]]))};
+import v3 from '../app/data/pr3.json';
+const calibration={...v3, sigma:Object.fromEntries(Object.entries(v3.weights).map(([type,m])=>[type,m[0][1]]))};
 import bundledShipMeta from '../app/data/shipmeta.json';
 import namesZh from '../app/data/names_zh_sg.json';
 import valuationData from '../app/data/valuation.json';
@@ -158,7 +158,7 @@ async function resolveAccount(q, env, origin) {
 
 /** 拉取原始战绩（与权重无关，可长期缓存） */
 async function fetchRaw(id, env, origin) {
-  const key = `raw:pr2:${id}`;
+  const key = `raw:pr3:${id}`;
   const cached = await cacheGet(origin, key);
   if (cached) return cached;
 
@@ -212,7 +212,7 @@ async function queryPlayer(q, weights, env, ip, origin) {
   if (!/^[\x21-\x7E]+$/.test(q)) {
     return { ok: false, error: '昵称只包含英文、数字和符号，不支持中文或空格' };
   }
-  const pKey = `pl:pr2-groups:${q.toLowerCase()}|${weights ? JSON.stringify(weights) : 'default'}`;
+  const pKey = `pl:pr3-groups:${q.toLowerCase()}|${weights ? JSON.stringify(weights) : 'default'}`;
   const hitPayload = await cacheGet(origin, pKey);
   if (hitPayload) return hitPayload;
 
@@ -247,7 +247,7 @@ async function queryPlayer(q, weights, env, ip, origin) {
       },
     },
     score: {
-      version:'2.0', mix:score.mix, T: score.T, percentile: score.percentile, ci: score.ci,
+      version:calibration.version, mix:score.mix, T: score.T, percentile: score.percentile, ci: score.ci,
       battles: score.battles, shipsCount: score.shipsCount,
       zAcc: score.zAcc, dims: score.dims, classes: score.classes, tiers: score.tiers,
       ships: score.ships, weights: null,
@@ -265,7 +265,7 @@ async function queryPlayer(q, weights, env, ip, origin) {
 
 /** 单船详情：不额外调 WG（复用 raw 缓存），只是把这条船的数据摊开 */
 async function queryShip(q, sid, weights, env, ip, origin) {
-  const key = `ship:pr2:${q.toLowerCase()}|${sid}|${weights ? JSON.stringify(weights) : 'default'}`;
+  const key = `ship:pr3:${q.toLowerCase()}|${sid}|${weights ? JSON.stringify(weights) : 'default'}`;
   const hitShip = await cacheGet(origin, key);
   if (hitShip) return hitShip;
 
@@ -289,7 +289,7 @@ async function queryShip(q, sid, weights, env, ip, origin) {
     row, rows: raw.rows, meta,
     allMeta: shipMeta, baselines, sigma: calibration.sigma, weights: weights || undefined,
   });
-  if (!detail) return {ok:false,error:'分模式样本不足，暂不评分'};
+  if (!detail) return {ok:false,error:'单船样本不足，暂不评分'};
 
   const payload = {
     ok: true,
@@ -304,7 +304,7 @@ async function queryShip(q, sid, weights, env, ip, origin) {
 
 /** PK：并行拉两人（复用 player 缓存），再交给 pkcompare 做对比 */
 async function queryPk(qa, qb, weights, env, ip, origin) {
-  const key = `pk:pr2:${qa.toLowerCase()}|${qb.toLowerCase()}|${weights ? JSON.stringify(weights) : 'default'}`;
+  const key = `pk:pr3:${qa.toLowerCase()}|${qb.toLowerCase()}|${weights ? JSON.stringify(weights) : 'default'}`;
   const hitPk = await cacheGet(origin, key);
   if (hitPk) return hitPk;
 

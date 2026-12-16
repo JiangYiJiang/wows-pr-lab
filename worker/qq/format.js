@@ -31,7 +31,7 @@ function link(url) {
 
 export function helpText(origin, opts = {}) {
   const lines = [
-    'wws 昵称          PR 2.0与五维',
+    'wws 昵称          PR 3.0与五维',
     'wws value 昵称    港区资产估值',
     'wws vpk 甲 乙     港区估值 PK',
     'wws pk A B        两个玩家对比',

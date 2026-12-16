@@ -262,14 +262,14 @@ test('百科批次部分返回、空条目、超时和后续恢复', async () =>
   assert.equal(meta[2].name, 'New');
 });
 
-test('PR 2.0 anchors, 35% win rate, mode isolation and unbounded tail',async()=>{
-  const {default:pr}=await import('../app/pr2.js');
+test('PR 3.0 anchors, 25% win rate, mode isolation and unbounded tail',async()=>{
+  const {default:pr}=await import('../app/pr3.js');
   const {model,scoreOf,scoreAccount}=pr;
   model.score.forEach((s,i)=>assert.ok(Math.abs(scoreOf(s)-model.pr[i])<1e-6));
   assert.ok(scoreOf(model.score.at(-1)+1)>3200);
   assert.equal(scoreOf(-100),0);
   for(const modes of Object.values(model.weights)) for(const [beta] of Object.values(modes)){
-    assert.ok(Math.abs(beta[0]-.35)<1e-6);
+    assert.ok(Math.abs(beta[0]-.25)<1e-6);
     assert.ok(Math.abs(beta.reduce((a,b)=>a+b)-1)<1e-6);
   }
   const sid=4276041424;
@@ -279,7 +279,7 @@ test('PR 2.0 anchors, 35% win rate, mode isolation and unbounded tail',async()=>
   const run=split=>scoreAccount({ships:[{sid,b:100,wins:60,dmg:1e7,frags:100,split}],meta});
   assert.equal(run({rank_solo:stat}).T,null);
   const solo=run({pvp_solo:stat});
-  assert.equal(solo.T,solo.ships[0].tShip);
+  assert.equal(solo.tiers[0].T,solo.ships[0].tShip);
   assert.deepEqual(solo.mix,[1,0,0]);
   assert.equal(solo.dims.scout,0);
   const svg=playerCardSvg({score:solo});
@@ -291,4 +291,24 @@ test('PR 2.0 anchors, 35% win rate, mode isolation and unbounded tail',async()=>
   const result=run({pvp_solo:stat,pvp_div2:stat,pvp_div3:stat});
   result.mix.forEach((v,i)=>assert.ok(Math.abs(v-[.6,.25,.15][i])<1e-8));
   assert.ok(Number.isFinite(result.T));
+});
+test('V3 uses combined ship battles and the same prior in account and ship detail',async()=>{
+  const {default:pr}=await import('../app/pr3.js');
+  const {buildShipDetail}=await import('../app/shipdetail.js');
+  const sid=4276041424, other=Number(Object.keys(pr.model.base).find(k=>+k!==sid));
+  const meta={[sid]:{type:'Battleship',tier:10},[other]:{type:'Battleship',tier:9}};
+  for(const n of [1,79,80,100]){
+    const split={};
+    for(const [j,b] of [Math.ceil(n/2),Math.floor(n/4),n-Math.ceil(n/2)-Math.floor(n/4)].entries()){
+      split[['pvp_solo','pvp_div2','pvp_div3'][j]]={b,wins:0,dmg:70000*b,frags:b};
+    }
+    const row={sid,b:n,wins:0,dmg:70000*n,frags:n,split};
+    const rows=[row,{sid:other,b:100,wins:70,dmg:1e7,frags:150}];
+    const detail=buildShipDetail({row,rows,meta:meta[sid],allMeta:meta});
+    const result=pr.scoreAccount({ships:rows,meta});
+    assert.equal(detail.score.tShip,result.ships.find(s=>s.sid===sid).tShip);
+    assert.equal(detail.score.tShip,result.tiers[0].T);
+    if(n===1) assert.equal(detail.score.shrink,.75);
+    if(n>=80) assert.equal(detail.score.shrink,1);
+  }
 });

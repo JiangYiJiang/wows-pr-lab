@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {runDaily,dailyPR,weeklyReport} from '../app/daily.mjs';
-import {scoreAccount} from '../app/scorer.js';
+import {periodScore} from '../app/pr3.js';
 import {dailyCard} from '../app/dailycard.mjs';
 import {renderPng} from '../app/card.js';
 
@@ -14,8 +14,8 @@ test('日报按单船累计差值使用新版估算，旧快照缺字段时不�
   const a={rows:{4276041424:[[4]]},scoring:{4276041424:[[20000,3000000,5]]}};
   const b={scoring:{4276041424:[[32000,5000000,9]]}};
   const list=[['4276041424',[2,1,140000,2,2500,1]]];
-  const expected=scoreAccount({meta,ships:[{sid:4276041424,b:2,wins:1,dmg:140000,frags:2,xp:2500,surv:1,
-    scout:12000,pot:2000000,cap:4}]},refs);
+  const expected=periodScore([{sid:4276041424,b:2,wins:1,dmg:140000,frags:2,xp:2500,surv:1,
+    scout:12000,pot:2000000,cap:4}],meta);
   assert.equal(dailyPR(a,b,list,[],meta,refs),expected.T);
   assert.equal(dailyPR({},b,list,[],meta,refs),null);
 });
@@ -95,4 +95,19 @@ test('日报模拟卡片与无出击日',async()=>{
   assert.equal(weekly.readUInt32BE(16),1280);
   if(process.env.WEEK_PREVIEW) fs.writeFileSync(process.env.WEEK_PREVIEW,weekly);
   assert.match(dailyCard('20261214',{rows:[],missing:0,idle:3},{}).svg,/没有新增/);
+});
+test('V3 period scoring combines raw totals, keeps 500/N and blends Recent only',()=>{
+  const sid=4276041424,meta={[sid]:{type:'Battleship',tier:10}};
+  const row=(b,wins)=>({sid,b,wins,dmg:b*82000,frags:b,scout:15000*b,pot:b*1e6,surv:0});
+  for(const n of [1,2,79,80,200,400,500]){
+    const a=periodScore([row(n,0)],meta);
+    const b=periodScore([row(n,1)],meta);
+    assert.ok(Math.abs(b.value-a.value-500/n)<1e-8);
+    assert.equal(b.longWeight,0);
+    if(n>1) assert.ok(Math.abs(periodScore([row(1,1),row(n-1,0)],meta).value-b.value)<1e-8);
+  }
+  for(const [n,w] of [[200,0],[250,.15625],[300,.5],[350,.84375],[400,1]]){
+    assert.equal(periodScore([row(n,0)],meta,true).longWeight,w);
+  }
+  assert.equal(periodScore([row(1,0)],{}),null);
 });

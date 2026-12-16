@@ -169,10 +169,10 @@ function render(d) {
     <details>
       <summary>分数怎么算的？</summary>
       <div class="inner">
-        PR 2.0 使用亚服同船、同模式样本。胜率占 35%，余下七项按舰种拟合。<br>
+        PR 3.0 使用亚服同船样本。胜率占 25%，余下七项按舰种拟合。<br>
         单野、双排、三排按 60 / 25 / 15 和场次可信度融合。排位不计入。<br>
         你的实际权重为 ${(s.mix||[]).map(v=>(100*v).toFixed(1)+'%').join(' / ')}。<br>
-        参考样本中位数 1400，前 0.5% 从 2800 起。单船及分组 PR 暂用账号曲线估算。
+        参考样本中位数 1400，前 0.5% 从 2800 起。单船与等级按场次动态映射，舰种单独校准。
       </div>
     </details>
   </div>`;
@@ -190,7 +190,7 @@ function distChart(T) {
   const x = (v) => PADL + ((v - lo) / (hi - lo)) * (W - PADL - PADR);
   const y = (d) => PADT + (1 - d) * (H - PADT - PADB);
 
-  // 实况分布：由 PR 2.0 样本拟合的密度曲线（不再是假设正态）
+  // 实况分布：由 PR 3.0 样本拟合的密度曲线（不再是假设正态）
   let curve;
   if (DIST && Array.isArray(DIST.t) && DIST.t.length > 10) {
     curve = DIST.t.map((t, i) => [t, DIST.f[i]]);

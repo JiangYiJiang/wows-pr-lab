@@ -1,5 +1,5 @@
 'use strict';
-const {scoreOf,scoreAccount,model,keys:DIMS}=require('./pr2');
+const {scoreOf,scoreAccount,model,keys:DIMS}=require('./pr3');
 const WEIGHTS=Object.fromEntries(Object.entries(model.weights).map(([type,modes])=>[
   type,Object.fromEntries(DIMS.map((key,i)=>[key,100*modes[0][0][i]]))
 ]));

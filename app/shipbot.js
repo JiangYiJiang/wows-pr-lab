@@ -1,7 +1,7 @@
 'use strict';
 const {frame,C}=require('./cardui');
 const {esc,cut,Q,tierOf,renderPng,rainbow}=require('./card');
-const {model}=require('./pr2');
+const {model}=require('./pr3');
 const {buildShipDetail,CLASS_NAME}=require('./shipdetail');
 const extra=require('./data/ship-search.json');
 
@@ -33,7 +33,7 @@ function matchShip(name,meta) {
 const fmt=(n,d=0)=>Number.isFinite(n)?n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';
 const pct=n=>Number.isFinite(n)?fmt(n,2)+'%':'—';
 const rate=v=>v?.shots?pct(100*v.hits/v.shots):'—';
-function detailFor(ship,data,baseline,sigma) {
+function detailFor(ship,data,baseline,sigma,all,allMeta) {
   const p=data.pvp;
   const base=model.base[ship.sid];
   if (!base) return null;
@@ -41,7 +41,8 @@ function detailFor(ship,data,baseline,sigma) {
     scout:p.damage_scouting,pot:p.art_agro+p.torpedo_agro,cap:p.capture_points,
     surv:p.survived_battles,xp:p.xp,pvp:p};
   if (['wins','dmg','frags','scout','pot','cap','surv'].some(k=>!Number.isFinite(row[k]))) return null;
-  return buildShipDetail({row,meta:ship,base,sigma});
+  const rows=all.filter(s=>s.ship_id!==ship.sid).map(s=>({sid:s.ship_id,split:s}));
+  return buildShipDetail({row,rows,allMeta,meta:ship,base,sigma});
 }
 
 function shipCard(player,ship,data,detail) {
@@ -122,7 +123,7 @@ async function shipReport(target,name,{lookup,shipMeta,baseline,sigma,fetchShips
   if (!response) return {text:'WG 战绩接口暂不可用，请稍后重试。'};
   const data=response[player.id]?.find(s=>s.ship_id===ship.sid);
   if (!data?.pvp?.battles) return {text:player.name+' 没有可见的 '+(ship.zh||ship.name)+' 随机战记录。'};
-  const {svg,text}=shipCard(player.name,ship,data,detailFor(ship,data,baseline,sigma));
+  const {svg,text}=shipCard(player.name,ship,data,detailFor(ship,data,baseline,sigma,response[player.id],shipMeta));
   try { return {text,image:await renderPng(svg)}; }
   catch { return {text}; }
 }

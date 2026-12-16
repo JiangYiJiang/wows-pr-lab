@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { BIND_FILE, trackedPlayers, toggleRecent, canKeep, getBinding } from './bind.mjs';
+import {windowPR} from './period.mjs';
 import ui from './cardui.js';
 import { C, Q, rainbow, esc, renderPng } from './card.js';
 
@@ -89,8 +90,9 @@ function report(name, rank, start, end, meta) {
   else ['总体','单野','双排','三排'].forEach((label,i) => add(label,totals[i]));
   rows.push(['舰船 · '+ships.length+' 艘',...rows[0].slice(1)]);
   for (const [id,v] of ships) add(meta[id]?.zh || meta[id]?.name || id,v);
-  const note = '按公开累计战绩差值统计';
-  const text = [title,range,...rows.map(r => r.join('  ')),note].join('\n');
+  const rating=rank?null:windowPR(start,end,ships,meta,true);
+  const note = rating ? 'PR 3.0 · 计分 '+rating.battles+' 场' : '按公开累计战绩差值统计';
+  const text = [title,range,...(rating?[`PR ${rating.T}`]:[]),...rows.map(r => r.join('  ')),note].join('\n');
   const h = 270+rows.length*64;
   const body = rows.map((r,i) => {
     const header = r[1] === '场次';
@@ -108,7 +110,8 @@ function report(name, rank, start, end, meta) {
     <defs>${ui.defs}</defs><rect width="100%" height="100%" fill="${C.bg2}"/><rect width="100%" height="6" fill="url(#uiRail)"/>
     ${ui.logo('recent')}<text x="48" y="75" font-size="${title.length>26?34:44}" font-weight="700" fill="${C.text}">${esc(title)}</text>
     <text x="50" y="126" font-size="29" fill="${C.dim}">${range}</text>${body}
-    <text x="50" y="${h-43}" font-size="27" fill="${C.dim}">${note}</text></svg>`;
+    <text x="50" y="${h-43}" font-size="27" fill="${C.dim}">${note}</text>
+    ${rating?`<text x="1220" y="${h-43}" text-anchor="end" font-size="32" font-weight="700" fill="${Q.score(rating.T)}">PR ${rating.T}</text>`:""}</svg>`;
   return { text, svg };
 }
 

@@ -4,7 +4,7 @@ import {gzipSync,gunzipSync} from 'node:zlib';
 import {getBinding,BIND_FILE} from './bind.mjs';
 import {date,difference,untilReset} from './recent.mjs';
 import {dailyCard} from './dailycard.mjs';
-import {scoreAccount,WEIGHTS} from './scorer.js';
+import {windowPR} from './period.mjs';
 import {renderPng} from './card.js';
 
 const day=86400000;
@@ -31,36 +31,7 @@ export async function roster(group,call=onebot,lookup=getBinding) {
 }
 
 export function dailyPR(a,b,random,ranked,meta,refs) {
-  if (!refs || !a.scoring || !b.scoring) return null;
-  const ships=[];
-  for (const [sid,stats] of random) {
-    const [battles,wins,dmg,frags,xp,surv]=stats;
-    const row={sid,b:battles,wins,dmg,frags,xp,surv};
-    if (b.rows?.[sid]?.length>=4) {
-      row.split={};
-      for (const [i,key] of ['pvp_solo','pvp_div2','pvp_div3'].entries()) {
-        const prev=a.rows[sid]?.[i+1];
-        const [n,w,d,k,,s]=b.rows[sid][i+1].map((v,j)=>v-(prev?.[j]??0));
-        if (!n) continue;
-        const extra=(b.modeStats?.[sid]?.[i]||[]).map((v,j)=>{
-          const old=prev?.[0]?a.modeStats?.[sid]?.[i]?.[j]:0;
-          return Number.isFinite(v)&&Number.isFinite(old)&&v>=old?v-old:null;
-        });
-        const [scout,pot,capture_points,team_capture_points,dropped_capture_points,
-          team_dropped_capture_points,battles_since_510]=extra;
-        row.split[key]={b:n,wins:w,dmg:d,frags:k,surv:s,scout,pot,capture_points,
-          team_capture_points,dropped_capture_points,team_dropped_capture_points,battles_since_510};
-      }
-    } else {
-      const old=a.rows[sid]?.[0]?.[0]?a.scoring[sid]?.[0]:[0,0];
-      const current=b.scoring[sid]?.[0];
-      if (![0,1].every(i=>Number.isFinite(current?.[i])&&Number.isFinite(old?.[i])&&current[i]>=old[i])) return null;
-      row.scout=current[0]-old[0];row.pot=current[1]-old[1];
-    }
-    ships.push(row);
-  }
-  const result=scoreAccount({ships,meta},{...refs,weights:WEIGHTS,omitMissingCap:true});
-  return result.shipsCount ? result.T : null;
+  return windowPR(a,b,random,meta)?.T ?? null;
 }
 
 export function summarize(players,before,after,meta,refs) {
