@@ -1037,6 +1037,7 @@ const server = http.createServer(async (req, res) => {
         queryPk: (qa, qb, weights) => queryPk(qa, qb, weights, null),
         queryValuation: (q) => queryValuation(q, null),
         renderHelp,
+        shipMeta,
         shipReport: (player,name) => require('./shipbot').shipReport(player,name,{
           lookup,shipMeta,baseline,sigma,
           fetchShips: (id,sid) => capped(api('ships/stats',{

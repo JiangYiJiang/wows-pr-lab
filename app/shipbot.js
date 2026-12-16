@@ -3,32 +3,8 @@ const {renderPng}=require('./card');
 const {shipCard}=require('./cards/combat');
 const {model}=require('./pr3');
 const {buildShipDetail}=require('./shipdetail');
-const extra=require('./data/ship-search.json');
 
-function normalize(name) {
-  return String(name||'').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
-}
-
-function matchShip(name,meta) {
-  const key=normalize(name);
-  if (!key) return {error:'请填写舰名，例如 wws me ship 大和'};
-  const literal=[],exact=[],partial=[];
-  for (const [sid,m] of Object.entries({...extra,...meta})) {
-    const item={sid:Number(sid),...m};
-    if (sid===name || (m.idStr && normalize(m.idStr)===key)) return item;
-    const names=[m.name,m.zh].filter(Boolean);
-    if (names.some(v=>v.toLowerCase()===name.toLowerCase())) literal.push(item);
-    const aliases=[...names,m.slug].map(normalize);
-    if (aliases.includes(key)) exact.push(item);
-    else if (aliases.some(x=>x.includes(key))) partial.push(item);
-  }
-  if (literal.length===1) return literal[0];
-  if (exact.length===1) return exact[0];
-  const candidates=exact.length?exact:partial;
-  if (!candidates.length) return {error:'找不到该舰船，请检查亚服舰名或改用英文全名。'};
-  return {error:['请用完整舰名或数字 ID 查询，例如 wws me ship '+candidates[0].sid,
-    ...candidates.slice(0,8).map(s=>[s.zh,s.name,s.sid].filter(Boolean).join(' · '))].join('\n')};
-}
+const {matchShip}=require('./shipnames');
 
 function detailFor(ship,data,baseline,sigma,all,allMeta) {
   const p=data.pvp;

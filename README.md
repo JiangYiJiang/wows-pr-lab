@@ -36,7 +36,11 @@ npm start
 | `wws me bind` | 查看绑定昵称、账号 ID、区服和近期记录状态 |
 | `wws unbind` | 解除绑定 |
 | `wws me` 或 `wws asia Alpha` | 查自己或指定玩家的战绩 |
-| `wws me ship 大和` 或 `wws asia Alpha ship Slava` | 查单船累计随机战绩，支持中文名、英文名、舰船代码或数字 ID |
+| `wws me ship 大和` 或 `wws asia Alpha ship Slava` | 查单船累计随机战绩，支持原名、亚服与国服译名、简称、俗名、舰船代码或数字 ID |
+| `wws name 晴风` | 查询三种名称和俗名，另发亚服译名供复制。多艘匹配时，发起人在原会话内 30 秒内只回复编号 |
+| `wws name` | 列出已绑定俗名的舰船。用 `wws name page 2` 查看指定页 |
+| `wws name info` | 全部舰船的三种名称与俗名，合并转发。用 `wws name info 2` 查看指定页 |
+| `wws name 黎塞留 黎姐` / `wws dename 黎塞留 黎姐` | 授权用户添加或删除全群共享俗名。舰名须用以上三种全名之一，可含空格。俗名限一个词，最长 24 字符 |
 | `wws recent on` / `wws recent off` | 开启或关闭当前绑定账号的近期记录 |
 | `wws me recent 7` / `wws asia Alpha recent 7` | 查询近期随机战，支持 1～360 天，默认 1 天，也可简写 `wws recent` 查自己 |
 | `wws me rank recent 30` | 查看近 30 天的单人排位战绩 |
@@ -52,3 +56,9 @@ npm start
 新增机器人卡片时请参考[卡片设计规范](docs/card-ui.md)。
 
 项目仅供个人研究，非商用。数据来自 Wargaming API 和 wowsdb 公开基准。
+
+### 舰名维护
+
+查询优先匹配完整舰名，再匹配俗名和部分名称。增删复用服务器环境变量 RECENT_KEEP_QQS 的名单，无需开启任何记录功能。共享数据存放在 data/ship-aliases.json，可通过 SHIP_ALIAS_FILE 指定其他路径。删除预设俗名后仍保留空列表，重启不会恢复已删除的俗名。
+
+舰船库更新后，在项目根目录运行 `python tools/import-ship-cn.py "<游戏目录>/bin/<版本>/res/texts/zh/LC_MESSAGES/global.mo"`，核对导出的 app/data/names_zh_cn.json 与新舰船库一起发布。

@@ -13,6 +13,7 @@
  */
 
 import { valuationPkText, playerText, valuationText, pkText, errorText } from '../worker/qq/format.js';
+import { nameAction, remember, takeChoice, cancelChoice } from './names.mjs';
 import { commands, guide, parseWws, helpWws } from './wws.mjs';
 import { regionName, getBinding, setBinding, delBinding, canKeep } from './bind.mjs';
 
@@ -143,8 +144,6 @@ export async function handleOneBot(event, env, deps, sender = {}) {
   const raw = toRawMessage(event);
   const mt = mentionText(raw, selfId);
   const text = stripCq(mt.text).replace(/[\u3000\u00a0]/g, ' ').trim();
-  const command = parseWws(text);
-  if (!command) return { skipped: 'not-for-me' };
 
   const isGroup = event.message_type === 'group';
   const target = isGroup ? event.group_id : event.user_id;
@@ -152,6 +151,9 @@ export async function handleOneBot(event, env, deps, sender = {}) {
 
   // 绑定要的是「发消息的人」，不是群号；sender 没传就从事件里取
   const userId = String(sender.userId || event.user_id || (event.sender && event.sender.user_id) || '');
+  const choiceKey=[selfId,event.message_type,target,userId].join(':');
+  const command=parseWws(text)||takeChoice(choiceKey,raw,event);
+  if (!command) return { skipped: 'not-for-me' };
   if (command.cmd === 'keep' && !canKeep(userId)) return { skipped: 'not-for-me' };
 
   const ck = String(target);
@@ -163,6 +165,7 @@ export async function handleOneBot(event, env, deps, sender = {}) {
   const ackText = starting ? '正在启动recent功能，稍等' :
     command.cmd === 'bind' ? '正在绑定，稍等…' : '正在查询，稍等…';
   const job = async () => {
+    if(['name','dename','ship'].includes(command.cmd))cancelChoice(choiceKey);
     let out;
     const work = (async () => {
       try { return await run(command, deps, origin, { userId, mentions: mt.qqs }); }
@@ -185,7 +188,12 @@ export async function handleOneBot(event, env, deps, sender = {}) {
         out = first;
       }
     }
-    await send(isGroup, target, out, env);
+    const delivered=out.cards ? await sendDirectory(isGroup,target,out,env,selfId) : await send(isGroup,target,out,env);
+    if(delivered&&out.copy)await send(isGroup,target,{text:out.copy},env);
+    if(delivered&&out.selection){
+      const ok=await send(isGroup,target,{at:userId,text:'请在 30 秒内选择目标舰船，只回复编号。'},env);
+      if(ok)remember(choiceKey,out.selection);
+    }
   };
 
   const slot = enqueue(ck, job);
@@ -193,8 +201,9 @@ export async function handleOneBot(event, env, deps, sender = {}) {
     await send(isGroup, target, { text: `当前查询队列已满，请稍后重试。` }, env).catch(() => {});
     return { skipped: 'queue-full' };
   }
-  // 帮助卡片只在本地渲染，首次加载字体较慢时也无需发送查询提示。
-  allowAck = slot.pos === 0 && command.cmd !== 'help';
+  // 完整名录需逐页渲染，等待时间较长。
+  allowAck = slot.pos === 0 && (!['help','name','dename'].includes(command.cmd) ||
+    command.cmd==='name' && /^info$/i.test(command.rest));
   if (slot.pos > 0) {
     await send(isGroup, target, { text: `排队中，目前排在第 ${slot.pos + 1} 位` }, env).catch(() => {});
   }
@@ -214,13 +223,14 @@ async function withCard(payload, text, deps, origin) {
   return { text };
 }
 
-async function run({ cmd, rest }, deps, origin, ctx) {
+async function run({ cmd, rest, player: selectedPlayer, edit }, deps, origin, ctx) {
+  if(['name','dename','choice'].includes(cmd))return nameAction(cmd,rest,deps,ctx.userId,selectedPlayer,edit);
   if (cmd==='ship') {
     const [kind,target,...parts]=rest.split(' ');
     if (!parts.length) return {text:'请填写舰名，例如 wws me ship 大和'};
     const player=kind==='me' ? resolveTarget('me',ctx) : {nick:target};
     if (player.error) return {text:player.error};
-    return deps.shipReport(player,parts.join(' '));
+    return nameAction(cmd,parts.join(' '),deps,ctx.userId,player);
   }
   if (cmd === 'keep') {
     const player = getBinding(ctx.userId);
@@ -358,6 +368,28 @@ async function run({ cmd, rest }, deps, origin, ctx) {
   return { text: helpWws(origin) };
 }
 
+async function sendDirectory(isGroup,target,{cards,mode},env,selfId){
+  const api=String(env.ONEBOT_API_BASE||DEFAULT_API).replace(/\/+$/,'');
+  const headers={'content-type':'application/json'};
+  if(env.ONEBOT_TOKEN)headers.authorization='Bearer '+env.ONEBOT_TOKEN;
+  const messages=cards.map(({image,text})=>({type:'node',data:{
+    uin:selfId,name:'WWS',content:[image?{type:'image',data:{file:'base64://'+image.toString('base64')}}:
+      {type:'text',data:{text}}]
+  }}));
+  const payload=isGroup?{group_id:target,messages}:{user_id:target,messages};
+  try{
+    const action=isGroup?'send_group_forward_msg':'send_private_forward_msg';
+    const r=await fetch(api+'/'+action,{method:'POST',headers,body:JSON.stringify(payload),signal:AbortSignal.timeout(60000)});
+    if(r.ok&&(await r.json())?.retcode===0)return true;
+  }catch(e){console.error('[names] forward failed:',e.message);}
+  if(mode==='pick'){
+    for(const card of cards)if(!await send(isGroup,target,card,env))return false;
+    return true;
+  }
+  await send(isGroup,target,cards[0],env);
+  return send(isGroup,target,{text:'合并转发不可用，共 '+cards.length+' 页。查看下一页请发 wws name '+(mode==='info'?'info':'page')+' 2'},env);
+}
+
 async function send(isGroup, target, out, env) {
   const api = String(env.ONEBOT_API_BASE || DEFAULT_API).replace(/\/+$/, '');
   const action = isGroup ? 'send_group_msg' : 'send_private_msg';
@@ -369,6 +401,7 @@ async function send(isGroup, target, out, env) {
     message = [{ type: 'text', data: { text: clip((out && out.text) || '') } }];
   }
 
+  if(isGroup&&out.at)message.unshift({type:'at',data:{qq:out.at}});
   const payload = isGroup
     ? { group_id: target, message }
     : { user_id: target, message };

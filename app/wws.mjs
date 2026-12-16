@@ -7,6 +7,9 @@ export const commands = [
   ['me', 'me', '查询自己的战绩', 'my'],
   ['player', 'asia <ID>', '查询玩家战绩', 'pr', 'rating', 'ps'],
   ['ship', 'me ship 大和', '查询单船战绩'],
+  ['aliases', 'name', '查看全部俗名'],
+  ['directory', 'name info', '查看全部舰名'],
+  ['name', 'name 晴风', '查询译名与俗名'],
   ['recent', 'recent on', '开启近期记录，off 关闭'],
   ['history', 'me recent 7', '近 7 天，省略天数查 1 天'],
   ['rankHistory', 'me rank recent 7', '近期排位'],
@@ -16,14 +19,14 @@ export const commands = [
 ];
 const names = new Map();
 for (const [cmd, syntax, , ...aliases] of commands) {
-  if (['ship','recent','history','rankHistory'].includes(cmd)) continue;
+  if (['name','aliases','directory','ship','recent','history','rankHistory'].includes(cmd)) continue;
   names.set(cmd === 'binding' ? syntax : syntax.split(' ')[0], cmd);
   for (const alias of aliases) names.set(alias, cmd);
 }
 
 export const guide = [
   ['首次使用', [
-    ['wws bind asia 昵称', '把「昵称」换成你的完整游戏昵称。仅支持亚服，重新绑定会替换原账号。'],
+    ['wws bind asia 昵称', '填亚服完整昵称，重新绑定会替换原账号。'],
     ['wws me bind', '核对昵称、账号 ID、区服和近期记录状态。绑定后可用 me 代表自己。'],
     ['wws recent on', '绑定后需单独开启。收到开启成功的回复后，打几场随机战再查近期战绩。'],
     ['wws unbind', '解除当前 QQ 与游戏账号的绑定。换号后请重新检查近期记录状态。'],
@@ -32,8 +35,14 @@ export const guide = [
     ['wws me', '查看累计随机战绩和五维表现。排位 PR 参照随机战基准，不计入总分。'],
     ['wws me ship 大和', '查询单船战绩。舰名可填中文、英文或舰船 ID。'],
     ['wws asia 昵称 ship Slava', '查询指定玩家的单船战绩。英文舰名可带空格。'],
-    ['wws asia 昵称', '按昵称查询其他玩家的公开战绩。查询前无需绑定自己的账号。'],
-    ['wws @群友', '输入 wws 和空格，再从 QQ 成员列表选择已绑定的群友。'],
+    ['wws asia 昵称', '免绑定查询其他玩家公开战绩。'],
+    ['wws @群友', '从 QQ 成员列表选择已绑定的群友。'],
+  ]],
+  ['舰名与俗名', [
+    ['wws name 巴赞', '查询原名、亚服和国服译名及俗名，另发亚服译名方便复制。'],
+    ['wws me ship 晴风', '支持简称和俗名。多艘匹配时，30 秒内只回复编号。'],
+    ['wws name', '查看共享俗名。wws name info 查看全部舰船，加页码可单独查看。'],
+    ['wws name 黎塞留 黎姐', '授权用户用全名添加俗名，改用 wws dename 黎塞留 黎姐 删除。'],
   ]],
   ['近期战绩', [
     ['wws me recent', '从最近一次北京时间凌晨 4 点查到现在。省略天数等同于填 1。',
@@ -48,19 +57,19 @@ export const guide = [
   ['港口估值与双人对比', [
     ['wws value me', '查看港口估值。没有港口快照时，只统计有出击记录的舰船。'],
     ['wws pk me 昵称', '对比两名玩家的战绩。双方均可填游戏昵称、me 或在 QQ 中选择群友。'],
-    ['wws vpk 昵称A 昵称B', '对比两个账号的港口估值。请留意双方统计的舰船范围。'],
+    ['wws vpk 昵称A 昵称B', '对比双方港口估值。'],
   ]],
   ['使用提示', [
     ['如何确认启动成功？', '等待开启成功的回复，或发送 wws me bind 查看近期记录状态。'],
     ['为什么没有近期数据？', '每天保存首份快照，按累计值变化统计。首次记录前的数据无法追溯。',
       '起止时间见卡片。随机和排位分别列出区间内的全部出战舰船。'],
-    ['wws help   /   wws help info', '前者查看速查卡，后者打开本指南。群聊和私聊均可使用，无需 @机器人。'],
+    ['wws help   /   wws help info', '查看速查卡或本指南，无需 @机器人。'],
   ]],
 ];
 
 export function helpWws(origin, detailed=false) {
   if (detailed) return guide.map(([title,rows]) =>
-    [title,...rows.map(row => row.join('\n'))].join('\n')).join('\n\n');
+    [title,...rows.map(row => row.slice(0,2).join('\n'))].join('\n')).join('\n\n');
   return [...commands.map(([, syntax, label]) => `wws ${syntax.replace("<ID>", "昵称")}  ${label}`),
     'wws help info  完整使用指南',
     'A、B 可填游戏ID、me 或 @群友。仅支持亚服。', origin || ''].join('\n').trim();
@@ -71,6 +80,10 @@ export function parseWws(text) {
   if (prefix.toLowerCase() !== 'wws') return null;
   if (!args.length) return { cmd: 'help', rest: '' };
   let key = args.shift().toLowerCase();
+  if (key==='name'||key==='dename'){
+    const rest=args.join(' ');
+    return rest.length<=120&&!/[\p{C}]|\[CQ:/iu.test(rest)?{cmd:key,rest}:null;
+  }
   if (key === 'help' && args.length === 1 && args[0].toLowerCase() === 'info')
     return { cmd:'help', rest:'info' };
   if (key === 'recent' && /^keep (on|off|status)$/i.test(args.join(' ')))
@@ -82,7 +95,7 @@ export function parseWws(text) {
     const tail = (key === 'recent' ? ['recent', ...args] : args).join(' ');
     if (args[0]?.toLowerCase()==='ship' && key!=='recent' && /^\w+$/.test(target)) {
       const ship=args.slice(1).join(' ');
-      if (ship.length>80 || /[\[\]\u2063]/u.test(ship) || /^(rank\b)|\brecent(s)?\b/i.test(ship)) return null;
+      if (ship.length>80 || /[\p{C}]|\[CQ:/iu.test(ship) || /^(rank\b)|\brecent(s)?\b/i.test(ship)) return null;
       return {cmd:'ship',rest:[key,target,ship].join(' ').trim()};
     }
     const match = /^(?:(pvp|rank) )?recent(?: ([1-9]\d{0,5}|\d{8}-\d{8}))?$/i.exec(tail);

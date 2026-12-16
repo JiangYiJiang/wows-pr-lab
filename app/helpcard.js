@@ -41,6 +41,7 @@ function helpCardSvg(commands,guide){
       ['账号管理',['bind','binding','unbind']],
       ['战绩与估值',['me','player','ship','valuation']],
       ['近期战绩',['recent','history','rankHistory']],
+      ['舰名与俗名',['name','aliases','directory']],
       ['双人对比',['pk','vpk']]
     ];
     for(const [title,keys] of groups){

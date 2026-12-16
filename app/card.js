@@ -22,7 +22,7 @@ function getSharp() {
   return sharpMod;
 }
 
-async function renderPng(svg, scale=2) {
+async function renderPng(svg, scale=2, pngOptions={}) {
   const sharp = getSharp();
   if (!sharp) throw new Error('sharp 未安装（npm i sharp）');
   const height=Number(svg.match(/<svg[^>]*height="([\d.]+)"/)?.[1]);
@@ -34,7 +34,7 @@ async function renderPng(svg, scale=2) {
     const {data,info}=await image.raw().toBuffer({resolveWithObject:true});
     image=sharp(data,{raw:info}).resize({width:W,kernel:'lanczos3'});
   }
-  return image.png({compressionLevel:6}).toBuffer();
+  return image.png({compressionLevel:6,...pngOptions}).toBuffer();
 }
 
 module.exports = {
