@@ -16,24 +16,9 @@ const C = {
   bad: '#ff7a59',
 };
 
-/** 全局字号表：三张卡片（战绩 / PK / 估值）共用，改这里就一起变 */
-const F = {
-  time: 12.5,   // 查询时间（带 letter-spacing 0.6）
-  meta: 14.5,   // 区服 — account_id
-  note: 13.5,   // 次要说明行（工会、注册时间、数据来源）
-  label: 12.5,  // 小标签、表头
-  tiny: 11.5,   // 最小注（轴刻度、英文缩写、页脚）
-  section: 16,  // 段标题（700 + letter-spacing 1）
-  row: 15,      // 表格主值（700）；同行的名称用 15 常规
-  rowDim: 13,   // 表格次要列
-  hero: 46,     // 卡片主数字
-  heroSm: 30,   // 次主数字（PR 分）
-  kpi: 26,      // KPI 数字
-};
-
 // 保留渲染主机默认字体，普通文字 400，强调文字 700。
 const layout = { width:1280, pad:48, gap:16, radius:20 };
-const type = { title:60, value:48, section:36, row:28, note:24 };
+const type = { title:60, hero:52, metric:44, section:36, subtitle:30, body:28, label:26, caption:24, axis:22 };
 const palette = ['#ff696f','#ff9e54','#ffda56','#86e970','#25c68b','#60adff','#d69aff','#a676ff','url(#rb)'];
 const spectrum = ['#ff91bc','#d1a1ff','#89caff','#48f4ee','#81ffbd','#dafa89'];
 const gradient = (id,colors)=>`<linearGradient id="${id}">${colors.map((c,i)=>`<stop offset="${i/(colors.length-1)}" stop-color="${c}"/>`).join('')}</linearGradient>`;
@@ -62,4 +47,4 @@ function frame(kind,height,content,extra='') {
     <defs>${defs}${extra}</defs><rect width="100%" height="100%" fill="#0d1526"/>
     <rect width="100%" height="6" fill="url(#uiRail)"/>${logo(kind)}${content}</svg>`;
 }
-module.exports={C,F,layout,type,palette,defs,logo,frame};
+module.exports={C,layout,type,palette,defs,logo,frame};

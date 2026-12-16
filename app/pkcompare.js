@@ -55,7 +55,7 @@ function sideOf(payload) {
     battles: s.battles, shipsCount: s.shipsCount, zAcc: s.zAcc,
     pvp: p.pvp,
     classes: (s.classes || []).map((c) => ({
-      type: c.type, label: CLASS_NAME[c.type] || c.type, zs: c.zs, battles: c.battles,
+      type: c.type, label: CLASS_NAME[c.type] || c.type, zs: c.zs, T:c.T, battles: c.battles,
     })),
     // 单维 z（与权重无关）
     dims: DIM_ORDER.map((k) => ({ key: k, label: DIM_LABEL[k], z: s.dims[k] || 0 })),

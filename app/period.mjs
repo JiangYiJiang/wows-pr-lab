@@ -1,5 +1,5 @@
 import {periodScore} from './pr3.js';
-export function windowPR(a,b,random,meta,recent=false) {
+export function windowRows(a,b,random) {
   if (!a.scoring || !b.scoring) return null;
   const ships=[];
   for (const [sid,stats] of random) {
@@ -28,5 +28,9 @@ export function windowPR(a,b,random,meta,recent=false) {
     }
     ships.push(row);
   }
-  return periodScore(ships,meta,recent);
+  return ships;
+}
+export function windowPR(a,b,random,meta,recent=false) {
+  const ships=windowRows(a,b,random);
+  return ships?periodScore(ships,meta,recent):null;
 }

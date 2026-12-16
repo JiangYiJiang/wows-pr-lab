@@ -93,7 +93,7 @@ function render(d) {
       <div class="gauge">
         <div class="T${band === BANDS[0] ? " pr-spectrum" : ""}" style="color:${band[2]}">${fmt(sc.tShip)}</div>
         <div class="band${band === BANDS[0] ? " pr-spectrum" : ""}" style="color:${band[2]};background:${band[2]}1f">${band[1]}</div>
-        <div class="sub">PR 3.0 · 单船估算</div>
+        <div class="sub">PR 3.0 · 单船战绩</div>
       </div>
       <div class="who">
         <div class="kpis">

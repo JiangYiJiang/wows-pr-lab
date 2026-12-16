@@ -2,9 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { BIND_FILE, trackedPlayers, toggleRecent, canKeep, getBinding } from './bind.mjs';
-import {windowPR} from './period.mjs';
-import ui from './cardui.js';
-import { C, Q, rainbow, esc, renderPng } from './card.js';
+import {windowRows} from './period.mjs';
+import {displayScore} from './pr3.js';
+import {names,row} from './cards/modes.js';
+import {recentCard} from './cards/combat.js';
+import { renderPng } from './card.js';
 
 const day = 86400000;
 const local = t => new Date(t + 8 * 3600000).toISOString();
@@ -27,7 +29,7 @@ export function snapshot(ships, time) {
       if (v.some(x => !Number.isSafeInteger(x) || x < 0) || v[1] > v[0] || v[5] > v[0]) throw Error(invalid);
       return v;
     });
-    modeStats[ship.ship_id]=modes.slice(1,4).map(key=>{
+    modeStats[ship.ship_id]=modes.slice(1).map(key=>{
       const v=ship[key];
       return [v.damage_scouting,v.art_agro+v.torpedo_agro,v.capture_points,
         v.team_capture_points,v.dropped_capture_points,v.team_dropped_capture_points,
@@ -37,7 +39,7 @@ export function snapshot(ships, time) {
     scoring[ship.ship_id]=[ship.pvp,ship.rank_solo].map(v=>[
       v.damage_scouting ?? null,
       Number.isFinite(v.art_agro+v.torpedo_agro) ? v.art_agro+v.torpedo_agro : null,
-      v.capture_points ?? null,
+      v.capture_points ?? null, v.dropped_capture_points ?? null,
     ]);
     // WG 部分历史击杀数与分组之和不同，只核对场次、胜场与伤害。
     if ([0,1,2].some(i => all[i] !== a[i]+b[i]+c[i])) throw Error(invalid);
@@ -76,43 +78,45 @@ export function windowFor(period, now, extended=false) {
   return [a, b === date(now) ? null : date(y+day)];
 }
 
-function report(name, rank, start, end, meta) {
-  const { totals, ships } = difference(start,end,rank);
-  const title = name+'  /  '+(rank ? '排位' : '随机')+'近期战绩';
-  const range = stamp(start.time)+' 至 '+stamp(end.time)+'  UTC+8';
-  if (!ships.length) return { text: [title,range,'该时段没有新增战斗。'].join('\n') };
-  const rows = [['类型','场次','胜率','场伤','击杀/场','经验/场','存活率']];
-  function add(label,[n,w,d,f,x,s]) {
-    if (n) rows.push([label,n,(100*w/n).toFixed(2)+'%',Math.round(d/n).toLocaleString('en-US'),
-      (f/n).toFixed(2),Math.round(x/n),(100*s/n).toFixed(1)+'%']);
+// 历史快照只留有随机总体和排位的部分累计字段，不能拆回各组队模式。
+function cumulativeRow(start,end,id,stats,rank){
+  const [b,wins,dmg,frags,xp,surv]=stats;
+  const i=Number(rank),before=start.rows[id]?.[rank?4:0]?.[0];
+  const delta=(a,v)=>Number.isFinite(v)&&Number.isFinite(a)&&v>=a?v-a:null;
+  const extras=(end.scoring[id]?.[i]||[]).map((v,j)=>delta(before?start.scoring[id]?.[i]?.[j]:0,v));
+  const [scout,pot,capture_points,dropped_capture_points]=extras;
+  const cover=rank?delta(before?start.modeStats?.[id]?.[3]?.[6]:0,end.modeStats?.[id]?.[3]?.[6]):null;
+  return {sid:id,b,wins,dmg,frags,xp,surv,scout,pot,capture_points,dropped_capture_points,battles_since_510:cover};
+}
+export function report(name, rank, start, end, meta) {
+  const {totals,ships}=difference(start,end,false);
+  const ranked=difference(start,end,true).ships;
+  const title=name+'  /  '+(rank?'排位':'随机')+'近期战绩';
+  const range=stamp(start.time)+' 至 '+stamp(end.time)+'  UTC+8';
+  if (!ranked.length && (rank||!ships.length)) return {text:[title,range,'该时段没有新增战斗。'].join('\n')};
+  const random=windowRows(start,end,ships)||[];
+  const score=rows=>displayScore(rows,meta,'recent');
+  const rating=score(random);
+  const ranks=start.scoring&&end.scoring?ranked.map(([id,v])=>cumulativeRow(start,end,id,v,true)):[];
+  const rankedRating=score(ranks);
+  // 部分 WG 排位记录只有全队点数，缺失个人数据时不展示该轴。
+  if(rankedRating){
+    if(ranks.some(r=>!Number.isFinite(r.capture_points)&&!Number.isFinite(r.dropped_capture_points)))rankedRating.dims.control=null;
+    if(ranks.some(r=>!Number.isFinite(r.scout)))rankedRating.dims.scout=null;
   }
-  if (rank) add('排位',totals[4]);
-  else ['总体','单野','双排','三排'].forEach((label,i) => add(label,totals[i]));
-  rows.push(['舰船 · '+ships.length+' 艘',...rows[0].slice(1)]);
-  for (const [id,v] of ships) add(meta[id]?.zh || meta[id]?.name || id,v);
-  const rating=rank?null:windowPR(start,end,ships,meta,true);
-  const note = rating ? 'PR 3.0 · 计分 '+rating.battles+' 场' : '按公开累计战绩差值统计';
-  const text = [title,range,...(rating?[`PR ${rating.T}`]:[]),...rows.map(r => r.join('  ')),note].join('\n');
-  const h = 270+rows.length*64;
-  const body = rows.map((r,i) => {
-    const header = r[1] === '场次';
-    const color = header ? C.cyan : i===1 ? C.gold : C.text;
-    const ink=(v,j)=>{
-      if(header||!j) return color;
-      const n=parseFloat(String(v).replaceAll(',',''));
-      return [null,()=>rainbow(n/30),Q.wr,()=>rainbow((n-20000)/100000),
-        ()=>rainbow(n/2),Q.xp,()=>rainbow(n/80)][j](n);
-    };
-    return '<g transform="translate(0 '+(160+64*i)+')"><rect x="32" width="1216" height="62" rx="8" fill="'+(header ? C.line : C.card)+'"/>'+
-      r.map((v,j) => '<text x="'+[52,420,585,755,905,1055,1220][j]+'" y="42" text-anchor="'+(j?'end':'start')+'" font-size="29" fill="'+ink(v,j)+'">'+esc(String(v).length>10 && !j ? String(v).slice(0,9)+'…' : String(v))+'</text>').join('')+'</g>';
-  }).join('');
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="${h}">
-    <defs>${ui.defs}</defs><rect width="100%" height="100%" fill="${C.bg2}"/><rect width="100%" height="6" fill="url(#uiRail)"/>
-    ${ui.logo('recent')}<text x="48" y="75" font-size="${title.length>26?34:44}" font-weight="700" fill="${C.text}">${esc(title)}</text>
-    <text x="50" y="126" font-size="29" fill="${C.dim}">${range}</text>${body}
-    <text x="50" y="${h-43}" font-size="27" fill="${C.dim}">${note}</text>
-    ${rating?`<text x="1220" y="${h-43}" text-anchor="end" font-size="32" font-weight="700" fill="${Q.score(rating.T)}">PR ${rating.T}</text>`:""}</svg>`;
-  return { text, svg };
+  const modeRows=names.map((label,i)=>{
+    const value=i===3?rankedRating:score(random.map(r=>({sid:r.sid,split:{[modes[i+1]]:r.split?.[modes[i+1]]}})));
+    return row(label,totals[i+1],value);
+  });
+  const byShip=(list,rows)=>{
+    const scores=new Map(rows.map(r=>[String(r.sid),score([r])]));
+    return list.map(([id,v])=>row(meta[id]?.zh||meta[id]?.name||id,v,scores.get(id)));
+  };
+  const legacy=rating&&(!start.modeStats||!end.modeStats);
+  const radar=legacy?score(ships.map(([id,v])=>cumulativeRow(start,end,id,v,false))):rating;
+  return recentCard(name,rank||!ships.length,range,{
+    totals,modeRows,rating,rankedRating,radar,random:byShip(ships,random),ranked:byShip(ranked,ranks)
+  });
 }
 
 export function createRecent(api, meta, clock = Date.now, root = path.join(path.dirname(BIND_FILE),'recent')) {

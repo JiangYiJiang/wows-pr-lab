@@ -109,7 +109,7 @@ function buildShipDetail({ row, rows = [], meta, base, allMeta = {}, baselines =
       C, tShip: result.T,
       shrink: .75+.25*result.t, battles: b,
     },
-    dims,
+    dims, abilities:result.dims,
     stats,
   };
 }

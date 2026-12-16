@@ -78,9 +78,9 @@ test('日报模拟卡片与无出击日',async()=>{
   });
   rows[3].modes=[[2],[2],[1],[1]];
   const {svg}=dailyCard('20261214',{rows,missing:1,idle:1},{1:{zh:'大和'}});
-  assert.match(svg,/55.6%/);
-  assert.match(svg,/平均PR/);
-  assert.match(svg,/1625/);
+  assert.match(svg,/55\.56%/);
+  assert.match(svg,/平均 PR/);
+  assert.match(svg,/1,625/);
   assert.doesNotMatch(svg,/出击分布|今日邀约|热门舰船/);
   const img=await renderPng(svg);
   assert.equal(img.readUInt32BE(16),1280);
@@ -110,4 +110,15 @@ test('V3 period scoring combines raw totals, keeps 500/N and blends Recent only'
     assert.equal(periodScore([row(n,0)],meta,true).longWeight,w);
   }
   assert.equal(periodScore([row(1,0)],{}),null);
+});
+
+test('周报折线在缺失日断开，空值不作零分',()=>{
+  const trend=[1250,1460,null,1710,1800,null,1500].map((pr,i)=>({
+    key:String(20261214+i),pr,wr:pr===null?null:55
+  }));
+  const {svg}=dailyCard('20261220',{rows:[],trend});
+  const paths=[...svg.matchAll(/<path d="([^"]+)" stroke="[^"]+" stroke-width="5"/g)];
+  assert.equal(paths.length,2);
+  for(const [,d] of paths)assert.equal(d.match(/M/g).length,3);
+  assert.doesNotMatch(svg,/NaN|Infinity|undefined|（估）/);
 });

@@ -121,4 +121,14 @@ function periodScore(ships,meta,recent=false){
   const value=longWeight?lerp(short,scoreOf(adjust(aggregate(list).C,list,500)),longWeight):short;
   return {value,T:Math.round(value),battles:n,longWeight};
 }
-module.exports={model,scoreOf,scoreAccount,single,shipResults,periodScore,keys};
+// 展示时独立评价一个模式。排位使用同船随机基准，仅作对照。
+function displayScore(rows,meta,scope){
+  const list=rows.flatMap(r=>entries(r,meta[r.sid]));
+  const a=aggregate(list,scope==='ship');
+  if(!a)return null;
+  const {dims,battles}=a;
+  if(scope==='recent')return {...periodScore(rows,meta,true),dims};
+  const T=scope==='ship'?single(rows[0],meta[rows[0].sid]).T:Math.round(scoreOf(adjust(a.C,list,500)));
+  return {T,dims,battles};
+}
+module.exports={displayScore,model,scoreOf,scoreAccount,single,shipResults,periodScore,keys};

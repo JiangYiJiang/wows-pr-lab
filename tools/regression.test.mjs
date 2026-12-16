@@ -175,7 +175,9 @@ test('单船支持中英文、多词、编号和亚服补充舰名，不误选�
     fetchShips:async(id,sid)=>({[id]:[{ship_id:sid,pvp,pvp_solo:pvp}]})};
   const player={id:123,name:'Alpha'};
   const r=await shipReport(player,'大和',deps);
-  assert.match(r.text,/八项对比/);
+  assert.match(r.text,/五维表现/);
+  assert.match(r.text,/详细数据/);
+  assert.doesNotMatch(r.text,/八项对比/);
   assert.equal(r.image.readUInt32BE(16),1280);
   assert.match((await shipReport(player,'大和',{...deps,fetchShips:async id=>({[id]:[{ship_id:4276041424,pvp}]})})).text,/暂不评分/);
   assert.match((await shipReport(player,'大和',{...deps,fetchShips:async()=>({123:[]})})).text,/没有可见/);
@@ -310,5 +312,50 @@ test('V3 uses combined ship battles and the same prior in account and ship detai
     assert.equal(detail.score.tShip,result.tiers[0].T);
     if(n===1) assert.equal(detail.score.shrink,.75);
     if(n>=80) assert.equal(detail.score.shrink,1);
+  }
+});
+
+test('战绩卡共用顶部基线、列位置和指标口径', async()=>{
+  const {shipCard,recentCard}=await import('../app/cards/combat.js');
+  const name='A&B<长昵称>'+ 'W'.repeat(30);
+  const stats=[1,1,123456,2,3000,1];
+  const ship=shipCard(name,{tier:10,zh:'大和',type:'Battleship'},
+    {pvp:{battles:1,wins:1,damage_dealt:123456,frags:2,xp:3000}},null);
+  const recent=recentCard(name,true,'UTC+8',{totals:[,,,,stats],modeRows:[{name:'排位'}],
+    random:[],ranked:[{name:'彼得罗巴甫洛夫斯克'}]});
+  const player=playerCardSvg({player:{name},score:{T:3000,classes:[{type:'Cruiser'}]}});
+  const cards=[player,ship.svg,recent.svg];
+  for(const svg of cards){
+    assert.match(svg,/width="1280"/);
+    assert.match(svg,/x="48" y="132" font-size="60"/);
+    assert.match(svg,/x="48" y="212" width="1184"/);
+    assert.match(svg,/x="48" y="324" width="1184"/);
+    assert.match(svg,/A&amp;B&lt;长昵称&gt;/);
+    assert.doesNotMatch(svg,/undefined|NaN|估算/);
+  }
+  const x=svg=>svg.match(/<text x="([^"]+)" [^>]*>场均击沉<\/text>/g).map(v=>v.split('"')[1]);
+  assert.deepEqual(x(player),x(ship.svg));
+  assert.deepEqual(x(player),x(recent.svg).slice(0,2));
+  assert.match(recent.svg,/100.00%/);
+  assert.match(recent.svg,/123,456/);
+  assert.match(recent.text,/彼得罗巴甫洛夫斯克/);
+  assert.doesNotMatch(recent.svg,/PR 3.0/);
+});
+
+test('四张对比与帮助卡统一版心，隐藏玩家不泄漏分数和差值',async()=>{
+  const {pkCardSvg}=await import('../app/pkcard.js');
+  const {helpCardSvg}=await import('../app/helpcard.js');
+  const {commands,guide}=await import('../app/wws.mjs');
+  const pk=pkCardSvg({a:{name:'Alpha',T:2020,dims:{wr:0.5}},
+    b:{name:'Hidden',hidden:true,T:3987,dims:{wr:9.99},classes:[{type:'Cruiser',T:3999}]}});
+  assert.doesNotMatch(pk,/3,987|3,999|9\.99|A − B|领先/);
+  assert.match(pk,/战绩隐藏/);
+  const full=helpCardSvg(commands,guide);
+  assert.doesNotMatch(full,/最多列出 30 艘|keep/);
+  for(const svg of [pk,valPkCardSvg(a,b),valuationCardSvg(a),helpCardSvg(commands),full]){
+    assert.match(svg,/width="1280"/);
+    assert.match(svg,/x="48" y="132" font-size="60"/);
+    assert.match(svg,/translate\(1124 32\) scale\(0.9\)/);
+    assert.doesNotMatch(svg,/undefined|Infinity|NaN|（估）/);
   }
 });

@@ -70,9 +70,10 @@ test('近期记录开关、跨日差值、排位、PNG 和异常保护', async t
   assert.match((await query({mode:'rank'})).text,/排位  2/);
   for(let id=2;id<=81;id++) extraShips.push({...ship(1),ship_id:id});
   const full=await query({});
-  assert.match(full.text,/舰船 · 81 艘/);
+  assert.match(full.text,/单船随机数据  81 艘/);
+  assert.match(full.text,/单船排位数据  81 艘/);
   assert.match(full.text,/^81  3  /m);
-  assert.equal(full.image.readUInt32BE(20),r.image.readUInt32BE(20)+80*64);
+  assert.equal(full.image.readUInt32BE(20),r.image.readUInt32BE(20)+2*80*64);
   assert.match((await query({mode:'rank'})).text,/^81  1  /m);
   extraShips.length=0;
   const { handleOneBot } = await import('../app/onebot.mjs');
@@ -148,4 +149,29 @@ test('北京时间 04:00 切换游戏日，跨年与日期范围一致', async (
   assert.equal(untilReset(at('03:59:59')),1000);
   assert.equal(untilReset(at('04:00:00')),86400000);
   assert.deepEqual(parseWws('wws me recent'),parseWws('wws me recent 1'));
+});
+
+test('四模式独立计分，排位专属舰船不进入随机战，缺失控场不补零', async()=>{
+  const {report,snapshot}=await import('../app/recent.mjs');
+  const {modeRows}=await import('../app/cards/modes.js');
+  const sid=4276041424,meta={[sid]:{type:'Battleship',tier:10,zh:'大和'}};
+  const stats=n=>({battles:n,wins:n,frags:n,xp:1300*n,damage_dealt:80000*n,survived_battles:n,
+    damage_scouting:25000*n,art_agro:500000*n,torpedo_agro:400000*n,battles_since_510:n});
+  const ship=(n,r)=>({ship_id:sid,pvp:stats(n),pvp_solo:stats(n),pvp_div2:stats(0),pvp_div3:stats(0),rank_solo:stats(r)});
+  const rows=modeRows([ship(0,5)],meta);
+  assert.equal(rows[0].T,undefined);
+  assert.equal(rows[3].battles,5);
+  assert.ok(Number.isFinite(rows[3].T));
+  const start=snapshot([ship(1,1)],1);
+  const run=(n,r)=>report('Alpha',false,start,snapshot([ship(n,r)],2),meta);
+  const dual=run(3,5);
+  assert.match(dual.text,/单排  2 /);
+  assert.match(dual.text,/排位  4 /);
+  assert.match(dual.text,/排位  取胜 .*控场 —/);
+  assert.match(dual.text,/单船随机数据  1 艘  ·  计分 2 场/);
+  assert.match(dual.text,/单船排位数据  1 艘  ·  计分 4 场/);
+  assert.doesNotMatch(dual.svg,/NaN|undefined|Infinity|存活率/);
+  assert.equal(dual.text.match(/PR (\d+)/)[1],run(3,1).text.match(/PR (\d+)/)[1]);
+  assert.doesNotMatch(run(1,4).text,/单船随机数据/);
+  assert.doesNotMatch(run(3,1).text,/单船排位数据/);
 });

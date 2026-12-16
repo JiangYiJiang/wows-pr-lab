@@ -376,7 +376,7 @@ async function fetchRaw(id) {
   // 但宁可慢一点也绝不能拿「空战绩」算出一个假的 PR。
   const [infoMap, st] = await Promise.all([
     capped(api('account/info', { account_id: id }, 0), 12000),
-    capped(api('ships/stats', { account_id: id, extra:'pvp_solo,pvp_div2,pvp_div3' }, 0), 20000),
+    capped(api('ships/stats', { account_id: id, extra:'pvp_solo,pvp_div2,pvp_div3,rank_solo' }, 0), 20000),
   ]);
   // st 为 null 说明接口超时/失败（不是「这号没船」），此时必须报错而不是降级成空数据
   if (st == null) {
@@ -400,7 +400,7 @@ async function fetchRaw(id) {
 
   // 账号接口也没回、同时一条船都解析不出来：账号不存在或不可见
   if (!info && rows.length === 0) return null;
-  const raw = { t: Date.now(), info: info || synthInfo(id, rows), rows };
+  const raw = { t: Date.now(), info: info || synthInfo(id, rows), rows, allShips:st[id]||[] };
   rawCache.set(id, raw);
   if (rawCache.size > 50) rawCache.clear();
   return raw;
@@ -462,7 +462,7 @@ async function computePlayer(q, weights) {
       id: info.account_id || found.id, name: info.nickname || found.name || String(q),
       hidden: !!info.hidden_profile,
       battles: stats.battles || 0, created: info.created_at, lastBattle: info.last_battle_time,
-      clan,
+      clan, modes:require('./cards/modes').modeRows(raw.allShips,shipMeta),
       pvp: {
         battles: pvp.battles || 0, winrate: pvp.battles ? (pvp.wins / pvp.battles) * 100 : 0,
         avgDamage: pvp.battles ? pvp.damage_dealt / pvp.battles : 0,
@@ -1040,7 +1040,7 @@ const server = http.createServer(async (req, res) => {
         shipReport: (player,name) => require('./shipbot').shipReport(player,name,{
           lookup,shipMeta,baseline,sigma,
           fetchShips: (id,sid) => capped(api('ships/stats',{
-            account_id:id,extra:'pvp_solo,pvp_div2,pvp_div3',
+            account_id:id,extra:'pvp_solo,pvp_div2,pvp_div3,rank_solo',
           },0),20000),
         }),
         recent: async args => (await loadRecent()).query(args),
