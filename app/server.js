@@ -434,8 +434,8 @@ async function clanTag(id) {
  * 真正干活的一趟：昵称解析 →（账号资料 ∥ 船只战绩 ∥ 公会标签）→ 评分。
  * 三件事互不依赖，全部并发，把线上的往返次数从 5 次压到 2 次。
  */
-async function computePlayer(q, weights) {
-  const found = await lookup(q);
+async function computePlayer(q, weights, account) {
+  const found = account || await lookup(q);
   if (!found) return { ok: false, error: `找不到昵称「${q}」的玩家，请检查拼写（需与游戏内完全一致）` };
 
   const [raw, clan] = await Promise.all([
@@ -1037,6 +1037,10 @@ const server = http.createServer(async (req, res) => {
         queryPk: (qa, qb, weights) => queryPk(qa, qb, weights, null),
         queryValuation: (q) => queryValuation(q, null),
         renderHelp,
+        report: request => require('./reports').renderReport(request,{
+          api,meta:shipMeta,fetchRaw,queryPlayer:p=>computePlayer(p.name,null,p),
+          getOnline:()=>require('./reports').online(APP_ID),
+        }),
         shipMeta,
         shipReport: (player,name) => require('./shipbot').shipReport(player,name,{
           lookup,shipMeta,baseline,sigma,

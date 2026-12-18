@@ -44,6 +44,11 @@ function splitName(value,max){
   const first=fit(name,fonts.body,max).slice(0,-1);
   return [first,name.slice(first.length)];
 }
+function pages(rows,draw,size=64){
+  const count=Math.ceil(rows.length/size);
+  return Array.from({length:count},(_,i)=>draw(rows.slice(i*size,(i+1)*size),
+    count>1?'    ·    第 '+(i+1)+' / '+count+' 页':'',i));
+}
 class Card{
   constructor(kind){this.kind=kind;this.y=0;this.parts=[];this.lines=[];}
   text(x,y,value,role='body',color=C.text,end=false,max=inner,heavy=bold.has(role)){
@@ -60,16 +65,16 @@ class Card{
     this.lines.push(title+' · '+kind,meta);
     this.y=212;
   }
-  banner(score,note=''){
+  banner(score,note='',width=inner){
     const y=this.y,valid=Number.isFinite(score),tier=valid?tierOf(score):null;
     const paint=tier?.color||C.dim,ink=tier?.rainbow?C.bg1:paint;
     const label=tier?.zh||'暂不评分',detail=valid?nextTier(score).text:note;
-    this.box(P,y,inner,96,paint,R,tier?.rainbow?1:.14);
+    this.box(P,y,width,96,paint,R,tier?.rainbow?1:.14);
     this.box(P,y+16,6,64,paint,3);
     this.text(P+inset,y+61,label,'section',ink);
-    this.text(P+214,y+57,detail,'caption',tier?.rainbow?C.bg1:C.dim,false,560);
-    this.text(W-P-260,y+58,valid?'PR 3.0':'','label',tier?.rainbow?C.bg1:C.dim,true);
-    this.text(W-P-inset,y+66,fmt(score),'hero',ink,true);
+    this.text(P+214,y+57,detail,'caption',tier?.rainbow?C.bg1:C.dim,false,Math.min(560,width-590));
+    this.text(P+width-260,y+58,valid?'PR 3.0':'','label',tier?.rainbow?C.bg1:C.dim,true);
+    this.text(P+width-inset,y+66,fmt(score),'hero',ink,true);
     this.lines.push(valid?label+'  PR '+score:label+'  '+note);this.y+=96+G;
   }
   panels(count,height,draw){
@@ -101,12 +106,12 @@ class Card{
     this.text(W-P,this.y+32,aside,'caption',C.dim,true,inner/2);
     this.y+=48+G;this.lines.push([title,aside].filter(Boolean).join('  '));
   }
-  table(head,weights,rows){
+  table(head,weights,rows,{rowHeight=64,wrapNames=true}={}){
     const w=weights.map(n=>inner*n/weights.reduce((a,b)=>a+b));
-    const h=64;
+    const h=rowHeight;
     // 长舰名按完整字符拆成两行，数值保持整行垂直居中。
     const nameWidth=w[0]-2*inset;
-    const lines=rows.map(([name])=>splitName(name,nameWidth));
+    const lines=rows.map(([name])=>wrapNames?splitName(name,nameWidth):[name]);
     this.box(P,this.y,inner,h*(1+rows.length)+lines.filter(l=>l.length>1).length*36);
     [head,...rows].forEach((row,i)=>{
       let x=P;
@@ -126,15 +131,26 @@ class Card{
       this.lines.push(row.map(c=>Array.isArray(c)?c[0]:c).join('  '));
     });
   }
-  battles(first,rows,pr=false,survival=false){
+  battles(first,rows,pr=false,survival=false,options){
     const cols=[...stats,...(pr?['T']:[]),...(survival?['survival']:[])];
     const widths={battles:135,T:150,winrate:154,avgDamage:182,avgFrags:156,avgXp:156,survival:150};
     this.table([first,...cols.map(k=>labels[k])],[275,...cols.map(k=>widths[k])],
-      rows.map(r=>[r.name,...cols.map(k=>metric(k,r))]));
+      rows.map(r=>[r.name,...cols.map(k=>metric(k,r))]),options);
+  }
+  shares(data,total,padding=0){
+    const left=P+196,width=inner-394;
+    for(const [name,n] of data){
+      const share=Number.isFinite(n)&&total>0?n/total:null;
+      this.text(P+padding,this.y+38,name,'body',C.text,false,180);
+      this.box(left,this.y+18,width,20,C.line,10);
+      if(share>0)this.box(left,this.y+18,width*share,20,C.cyan,10);
+      this.text(W-P-padding,this.y+38,share===null?'—':pct(100*share),'body',share===null?C.dim:C.text,true);
+      this.y+=66;
+    }
   }
   note(value,color=C.dim){
     this.text(P,this.y+44,value,'caption',color);this.y+=52;this.lines.push(value);
   }
   finish(){return {svg:frame(this.kind,this.y+P,this.parts.join('')),text:this.lines.join('\n')};}
 }
-module.exports={Card,C,Q,fmt,pct,signed,stamp,stats,layout,fit,splitName,inner,inset,metric};
+module.exports={Card,pages,C,Q,fmt,pct,signed,stamp,stats,layout,fit,splitName,inner,inset,metric};

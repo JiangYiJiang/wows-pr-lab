@@ -26,13 +26,14 @@ async function renderPng(svg, scale=2, pngOptions={}) {
   const sharp = getSharp();
   if (!sharp) throw new Error('sharp 未安装（npm i sharp）');
   const height=Number(svg.match(/<svg[^>]*height="([\d.]+)"/)?.[1]);
-  // 限制超长卡片的中间像素数，最终宽度始终为 1280。
-  const factor=height ? Math.max(1,Math.min(scale,Math.floor(Math.sqrt(24000000/(W*height))))) : 1;
+  // 按 SVG 画布采样。4K 详情原生栅格化，不产生 8K 中间图。
+  const width=Number(svg.match(/<svg[^>]*width="([\d.]+)"/)?.[1])||W;
+  const factor=height ? Math.max(1,Math.min(scale,Math.floor(Math.sqrt(24000000/(width*height))))) : 1;
   let image=sharp(Buffer.from(svg),{density:72*factor});
   if (factor>1) {
     // 分两步生成像素，避免 SVG 加载器直接按最终宽度栅格化。
     const {data,info}=await image.raw().toBuffer({resolveWithObject:true});
-    image=sharp(data,{raw:info}).resize({width:W,kernel:'lanczos3'});
+    image=sharp(data,{raw:info}).resize({width,kernel:'lanczos3'});
   }
   return image.png({compressionLevel:6,...pngOptions}).toBuffer();
 }

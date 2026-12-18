@@ -223,13 +223,27 @@ async function withCard(payload, text, deps, origin) {
   return { text };
 }
 
-async function run({ cmd, rest, player: selectedPlayer, edit }, deps, origin, ctx) {
+async function run({ cmd, rest, player: selectedPlayer, edit, target: requested, period }, deps, origin, ctx) {
+  if(['search','online'].includes(cmd))return deps.report({cmd,rest});
+  if(cmd==='clan'&&requested)return deps.report({cmd,rest,tag:requested});
+  if(['info','ships','rank','cw','oper','clan'].includes(cmd)){
+    const player=requested?await deps.resolve(requested):getBinding(ctx.userId);
+    if(!player||requested&&player.name?.toLowerCase()!==requested.toLowerCase())
+      return {text:requested?'未找到该亚服玩家，请输入完整昵称。':'请先发送 wws bind asia 游戏ID'};
+    return deps.report({cmd,rest,player});
+  }
   if(['name','dename','choice'].includes(cmd))return nameAction(cmd,rest,deps,ctx.userId,selectedPlayer,edit);
   if (cmd==='ship') {
     const [kind,target,...parts]=rest.split(' ');
     if (!parts.length) return {text:'请填写舰名，例如 wws me ship 大和'};
     const player=kind==='me' ? resolveTarget('me',ctx) : {nick:target};
     if (player.error) return {text:player.error};
+    if(period){
+      const account=player.id?player:await deps.resolve(target);
+      if(!account||player.nick&&account.name?.toLowerCase()!==target.toLowerCase())
+        return {text:'未找到该亚服玩家，请输入完整昵称。'};
+      return nameAction(cmd,parts.join(' '),deps,ctx.userId,{...account,period});
+    }
     return nameAction(cmd,parts.join(' '),deps,ctx.userId,player);
   }
   if (cmd === 'keep') {
@@ -382,7 +396,7 @@ async function sendDirectory(isGroup,target,{cards,mode},env,selfId){
     const r=await fetch(api+'/'+action,{method:'POST',headers,body:JSON.stringify(payload),signal:AbortSignal.timeout(60000)});
     if(r.ok&&(await r.json())?.retcode===0)return true;
   }catch(e){console.error('[names] forward failed:',e.message);}
-  if(mode==='pick'){
+  if(mode==='pick'||mode==='report'){
     for(const card of cards)if(!await send(isGroup,target,card,env))return false;
     return true;
   }

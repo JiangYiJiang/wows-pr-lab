@@ -65,6 +65,7 @@ export async function nameAction(cmd,rest,deps,userId,player,edit){
     const out=await listing(hits,'pick',rest,deps);
     return {...out,selection:{ids:hits.map(s=>s.sid),player}};
   }
+  if(player?.period)return deps.recent({player,userId,mode:'pvp',period:player.period,sid:String(hits[0].sid)});
   if(player)return deps.shipReport(player,String(hits[0].sid));
   return {...await render(nameCard(hits[0]),deps),copy:hits[0].zh};
 }

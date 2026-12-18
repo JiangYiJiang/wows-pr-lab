@@ -1,6 +1,7 @@
 'use strict';
-const {layout,C,pct,fmt}=require('./components');
-function details(card,p){
+const {layout,C,pct,fmt,fit}=require('./components');
+const {type}=require('../cardui');
+function details(card,p,meta){
   const n=p.battles;
   if(!n)return;
   const avg=(v,d=0)=>fmt(v/n,d);
@@ -10,8 +11,14 @@ function details(card,p){
     ['占领贡献',ratio(p.capture_points,p.team_capture_points)],['防御贡献',ratio(p.dropped_capture_points,p.team_dropped_capture_points)]];
   const best=[['击沉',p.max_frags_battle],['伤害',p.max_damage_dealt],['潜在伤害',p.max_total_agro],
     ['经验',p.max_xp],['侦察伤害',p.max_damage_scouting],['飞机击落',p.max_planes_killed]].map(([k,v])=>[k,fmt(v)]);
+  const records=['max_frags','max_damage_dealt','max_total_agro','max_xp','max_scouting_damage','max_planes_killed']
+    .map(key=>meta?.[p[key+'_ship_id']]);
   const accuracy=[['主炮',p.main_battery],['副炮',p.second_battery],['鱼雷',p.torpedoes]]
-    .flatMap(([k,v])=>[[k,ratio(v?.hits,v?.shots)],['命中 / 发射',v?.shots?fmt(v.hits)+' / '+fmt(v.shots):'—']]);
+    .flatMap(([k,v])=>{
+      const counts=v?.shots&&Number.isFinite(v.hits)?fmt(v.hits)+' / '+fmt(v.shots):'—';
+      const compact=fit(counts,type.axis,234)===counts?counts:counts.replaceAll(',','').replace(' / ','/');
+      return [[k,ratio(v?.hits,v?.shots)],['命中 / 发射',compact]];
+    });
   card.section('详细数据');
   const y=card.y,w=(layout.width-layout.pad*2)/3;
   card.box(layout.pad,y,w*3,442);
@@ -22,8 +29,14 @@ function details(card,p){
     card.lines.push(title);
     rows.forEach(([label,value],i)=>{
       const t=y+112+58*i,sub=j===1&&i%2;
-      card.text(x+24,t,label,sub?'axis':'label',C.dim);
-      card.text(x+w-24,t,value,sub?'axis':'body',sub?C.dim:C.text,true,w-160,!sub);
+      const ship=j===2&&records[i];
+      const base=ship?t-10:t;
+      card.text(x+24,base,label,sub?'axis':'label',C.dim);
+      card.text(x+w-24,base,value,sub?'axis':'body',sub?C.dim:C.text,true,w-160,!sub);
+      if(ship){
+        card.text(x+w-24,base+25,ship.zh||ship.name,'axis',C.dim,true,w-48);
+        card.lines.push(ship.zh||ship.name);
+      }
       card.lines.push(label+'  '+value);
     });
   });

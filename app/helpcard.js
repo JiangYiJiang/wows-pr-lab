@@ -39,9 +39,10 @@ function helpCardSvg(commands,guide){
     const examples=new Map(commands.map(([key,syntax,label])=>[key,['wws '+syntax.replace('<ID>','昵称').replace('<A>','me').replace('<B>','昵称'),label]]));
     const groups=[
       ['账号管理',['bind','binding','unbind']],
-      ['战绩与估值',['me','player','ship','valuation']],
-      ['近期战绩',['recent','history','rankHistory']],
-      ['舰名与俗名',['name','aliases','directory']],
+      ['战绩与估值',['me','player','info','ship','ships','rank','oper','cw','valuation']],
+      ['近期战绩',['recent','history','rankHistory','shipHistory']],
+      ['军团与服务器',['clan','online']],
+      ['舰名与俗名',['search','name','aliases','directory']],
       ['双人对比',['pk','vpk']]
     ];
     for(const [title,keys] of groups){

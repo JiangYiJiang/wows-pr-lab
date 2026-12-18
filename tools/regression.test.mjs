@@ -168,7 +168,7 @@ test('单船支持中英文、多词、编号和亚服补充舰名，不误选�
   assert.match(matchShip('Carolina',shipMeta).error,/完整舰名/);
   assert.equal(parseWws('wws me ship 大和').cmd,'ship');
   assert.equal(parseWws('wws asia Alpha ship North Carolina').cmd,'ship');
-  assert.equal(parseWws('wws me ship 大和 recent 7'),null);
+  assert.equal(parseWws('wws me ship 大和 recent 7').period,'7');
   const pvp={battles:10,wins:6,damage_dealt:900000,frags:11,damage_scouting:100000,
     art_agro:10000000,torpedo_agro:1000000,capture_points:0,survived_battles:4,xp:15000};
   const deps={shipMeta,baseline:require('../app/data/baselines.json'),sigma:require('../app/data/calibration.json').sigma,

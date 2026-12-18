@@ -88,7 +88,12 @@ function cumulativeRow(start,end,id,stats,rank){
   const cover=rank?delta(before?start.modeStats?.[id]?.[3]?.[6]:0,end.modeStats?.[id]?.[3]?.[6]):null;
   return {sid:id,b,wins,dmg,frags,xp,surv,scout,pot,capture_points,dropped_capture_points,battles_since_510:cover};
 }
-export function report(name, rank, start, end, meta) {
+export function report(name, rank, start, end, meta, sid) {
+  if(sid){
+    const select=s=>({...s,rows:s.rows[sid]?{[sid]:s.rows[sid]}:{}});
+    start=select(start);end=select(end);
+    name+=' · '+(meta[sid]?.zh||meta[sid]?.name||sid);
+  }
   const {totals,ships}=difference(start,end,false);
   const ranked=difference(start,end,true).ships;
   const title=name+'  /  '+(rank?'排位':'随机')+'近期战绩';
@@ -160,7 +165,7 @@ export function createRecent(api, meta, clock = Date.now, root = path.join(path.
       }
     } else prune(id,s.time);
   }
-  async function query({ player,userId,mode,period,action }) {
+  async function query({ player,userId,mode,period,action,sid }) {
     const id = String(player.id);
     if (!/^\d+$/.test(id)) throw Error('账号 ID 无效');
     if (action?.startsWith('keep-')) {
@@ -199,7 +204,7 @@ export function createRecent(api, meta, clock = Date.now, root = path.join(path.
     if (!first || (period.includes('-') && first!==from)) return { text:'缺少起始快照，最早记录日期为 '+dates[0] };
     const start = read(id,first);
     if (start.time>=end.time) return { text:'已建立基准快照，请在战斗后再查。' };
-    const { text,svg } = report(player.name || id,mode==='rank',start,end,meta);
+    const { text,svg } = report(player.name || id,mode==='rank',start,end,meta,sid);
     if (svg) try { return { text,image:await renderPng(svg) }; } catch { /* 文字兜底 */ }
     return { text };
   }

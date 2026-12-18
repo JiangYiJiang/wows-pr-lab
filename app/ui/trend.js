@@ -2,11 +2,19 @@
 const {C,layout,inner}=require('./components');
 const md=d=>d.slice(4,6)+'/'+d.slice(6);
 function weeklyTrend(card,trend){
-    card.section('七日走势');
+    trendChart(card,trend.map(p=>({...p,label:md(p.key)})),'七日走势','每日平均 ');
+}
+function seasonTrend(card,history){
+    if(history.length<2)return;
+    const points=history.slice(0,7).reverse().map(r=>({label:r.name.split(' · ')[0],pr:r.T,wr:r.winrate}));
+    trendChart(card,points,'赛季走势','赛季');
+}
+function trendChart(card,trend,title,prefix){
+    card.section(title);
     const y=card.y;
     const axisMax=Math.max(3000,Math.ceil(Math.max(...trend.map(v=>v.pr||0))/500)*500);
-    const series=[['pr','每日平均 PR',C.cyan,axisMax],['wr','每日平均胜率',C.gold,100]];
-    const x=i=>192+i*150;
+    const series=[['pr',prefix+'PR',C.cyan,axisMax],['wr',prefix+'胜率',C.gold,100]];
+    const x=i=>192+i*900/Math.max(1,trend.length-1);
     const top=y+48;
     card.box(layout.pad,y,inner,490);
     for(let i=0;i<=5;i++) {
@@ -15,8 +23,8 @@ function weeklyTrend(card,trend){
       card.text(148,level+9,axisMax-i*axisMax/5,'caption',C.cyan,true);
       card.text(1132,level+9,(100-i*20)+'%','caption',C.gold);
     }
-    trend.forEach(({key},i)=>{
-      card.text(x(i),top+320,md(key),'label',C.text,'middle');
+    trend.forEach(({label},i)=>{
+      card.text(x(i),top+320,label,'label',C.text,'middle');
     });
     series.forEach(([field,label,color,max],j)=>{
       const lx=712+j*246;
@@ -38,4 +46,4 @@ function weeklyTrend(card,trend){
     });
     card.y+=490;
 }
-module.exports={weeklyTrend};
+module.exports={weeklyTrend,seasonTrend};

@@ -12,7 +12,7 @@ function modes(card,rows,dual=false){
   card.battles('模式',rows,true);
 }
 
-function playerCardSvg({player={},score,metaWarning,realm},opt={}){
+function playerCard({player={},score,metaWarning,realm},opt={}){
   const card=new Card('player'),s=score||{};
   const meta=[player.id,player.clan&&'['+player.clan+']',player.created&&'注册于 '+stamp(player.created*1000).slice(0,10)];
   card.header(player.name||player.nickname||'未知玩家','账号总览',meta.filter(Boolean).join('    ·    '),realm);
@@ -32,8 +32,10 @@ function playerCardSvg({player={},score,metaWarning,realm},opt={}){
   distribution(card,opt.dist,s);
   const time=new Date(opt.queriedAt).getTime();
   if(Number.isFinite(time))card.note('查询时间  '+stamp(time)+'  UTC+8');
-  return card.finish().svg;
+  return card.finish();
 }
+
+function playerCardSvg(payload,opt){return playerCard(payload,opt).svg;}
 
 function shipCard(player,ship,data,detail){
   const card=new Card('ship'),p=data.pvp||{};
@@ -71,4 +73,4 @@ function recentCard(name,rank,range,{totals,modeRows,rating,rankedRating,radar:r
   }
   return card.finish();
 }
-module.exports={playerCardSvg,shipCard,recentCard,fromWG};
+module.exports={playerCard,playerCardSvg,shipCard,recentCard,fromWG};
